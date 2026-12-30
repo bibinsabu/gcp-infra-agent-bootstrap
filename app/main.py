@@ -36,6 +36,23 @@ class PRRequest(BaseModel):
     description: str = ""
 
 
+class ApplyRequest(BaseModel):
+    files: dict[str, str] | None = None
+    title: str = "Add applied GCP infrastructure"
+    description: str = ""
+    auto_pr: bool = True
+
+
+def _build_pr_summary(description: str, resources: list[str], files: dict[str, str]) -> str:
+    resources_md = "\n".join(f"- `{r}`" for r in resources) or "- None"
+    files_md = "\n".join(f"- `{f}`" for f in files.keys())
+    return (
+        f"{description.strip()}\n\n"
+        f"### Resources to Create\n{resources_md}\n\n"
+        f"### Terraform Files\n{files_md}"
+    ).strip()
+
+
 def _require_admin(x_admin_pin: str | None) -> None:
     expected = os.getenv("ADMIN_PIN", "").strip()
     if not expected:
@@ -135,23 +152,60 @@ async def chat(req: ChatRequest):
 
 
 @app.post("/api/plan")
-async def run_plan(req: FilesRequest, x_admin_pin: str | None = Header(default=None)):
-    _require_admin(x_admin_pin)
-    guardrail_obj = guardrail.check_files(req.files)
+async def run_plan(req: FilesRequest):
+    guardrail_obj = guardrail.check_files(req.files, enforce_allowlist=False)
     if not guardrail_obj.passed:
         return {
             "success": False,
-            "output": "Blocked by Free-Tier Policy Guardrail:\n- "
+            "output": "Blocked by Security Guardrail:\n- "
             + "\n- ".join(guardrail_obj.errors),
+            "cost_breakdown": None,
         }
-    return tf_runner.plan(req.files)
+    plan_res = tf_runner.plan(req.files)
+    cost_breakdown = None
+    if plan_res.get("success") and plan_res.get("plan_summary"):
+        cost_breakdown = agent.estimate_plan_costs(plan_res["plan_summary"])
+    plan_res["cost_breakdown"] = cost_breakdown
+    return plan_res
 
 
 @app.post("/api/apply")
-async def run_apply(x_admin_pin: str | None = Header(default=None)):
+async def run_apply(
+    req: ApplyRequest | None = None,
+    x_admin_pin: str | None = Header(default=None),
+):
     _require_admin(x_admin_pin)
+    if req and req.files:
+        guardrail_obj = guardrail.check_files(req.files, enforce_allowlist=True)
+        if not guardrail_obj.passed:
+            return {
+                "success": False,
+                "output": "Apply blocked by Free-Tier Policy Guardrail:\n- "
+                + "\n- ".join(guardrail_obj.errors),
+                "resources": tf_runner.list_state(),
+                "pr": None,
+            }
+    else:
+        guardrail_obj = None
+
     res = tf_runner.apply()
     res["resources"] = tf_runner.list_state()
+    res["pr"] = None
+
+    if (
+        res.get("success")
+        and req
+        and req.auto_pr
+        and req.files
+        and os.getenv("GITHUB_TOKEN", "").strip()
+    ):
+        resources = guardrail_obj.resources_found if guardrail_obj else []
+        summary = _build_pr_summary(req.description, resources, req.files)
+        res["pr"] = github_client.create_pull_request(
+            files=req.files,
+            title=req.title,
+            description=summary,
+        )
     return res
 
 
@@ -166,20 +220,14 @@ async def run_destroy(x_admin_pin: str | None = Header(default=None)):
 @app.post("/api/pr")
 async def open_pr(req: PRRequest, x_admin_pin: str | None = Header(default=None)):
     _require_admin(x_admin_pin)
-    guardrail_obj = guardrail.check_files(req.files)
+    guardrail_obj = guardrail.check_files(req.files, enforce_allowlist=False)
     if not guardrail_obj.passed:
         return {
             "success": False,
-            "error": "Blocked by Free-Tier Policy Guardrail: "
+            "error": "Blocked by Security Guardrail: "
             + "; ".join(guardrail_obj.errors),
         }
-    resources_md = "\n".join(f"- `{r}`" for r in guardrail_obj.resources_found) or "- None"
-    files_md = "\n".join(f"- `{f}`" for f in req.files.keys())
-    summary = (
-        f"{req.description.strip()}\n\n"
-        f"### Resources to Create\n{resources_md}\n\n"
-        f"### Terraform Files\n{files_md}"
-    ).strip()
+    summary = _build_pr_summary(req.description, guardrail_obj.resources_found, req.files)
     return github_client.create_pull_request(
         files=req.files,
         title=req.title,

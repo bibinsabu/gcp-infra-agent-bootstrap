@@ -1,4 +1,4 @@
-"""Deterministic Free-Tier Policy & Security Guardrail for generated Terraform HCL."""
+"""Deterministic Policy & Security Guardrail for generated Terraform HCL."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ UNIFORM_ACCESS_RE = re.compile(r'uniform_bucket_level_access\s*=\s*true')
 @dataclass
 class GuardrailResult:
     passed: bool
+    free_tier_eligible: bool = True
     resources_found: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -40,17 +41,23 @@ class GuardrailResult:
     def to_dict(self) -> dict:
         return {
             "passed": self.passed,
+            "free_tier_eligible": self.free_tier_eligible,
             "resources_found": self.resources_found,
             "errors": self.errors,
             "warnings": self.warnings,
         }
 
 
-def check_files(files: dict[str, str]) -> GuardrailResult:
-    """Validate generated .tf files against free-tier allowlist and security rules."""
+def check_files(files: dict[str, str], enforce_allowlist: bool = False) -> GuardrailResult:
+    """Validate generated .tf files.
+
+    Security rules (no provisioners, no owner/editor, no public GCS) always block.
+    Free-tier resource allowlist warns during chat/plan and blocks when enforce_allowlist=True (apply).
+    """
     errors: list[str] = []
     warnings: list[str] = []
     resources_found: list[str] = []
+    free_tier_eligible = True
 
     combined = "\n".join(
         content for name, content in files.items() if name.endswith(".tf")
@@ -59,6 +66,7 @@ def check_files(files: dict[str, str]) -> GuardrailResult:
     if not combined.strip():
         return GuardrailResult(
             passed=False,
+            free_tier_eligible=False,
             errors=["No Terraform (.tf) content was generated."],
         )
 
@@ -77,9 +85,12 @@ def check_files(files: dict[str, str]) -> GuardrailResult:
         res_type, res_name = match.group(1), match.group(2)
         resources_found.append(f"{res_type}.{res_name}")
         if res_type not in ALLOWED_RESOURCES:
-            errors.append(
-                f"Cost/Policy block: '{res_type}' is not in the free-tier allowlist."
-            )
+            free_tier_eligible = False
+            msg = f"Cost policy: '{res_type}' is outside the free-tier allowlist (plan allowed, apply blocked)."
+            if enforce_allowlist:
+                errors.append(msg)
+            else:
+                warnings.append(msg)
 
     # 3. Check overly broad IAM roles
     for role in FORBIDDEN_IAM_ROLES:
@@ -95,13 +106,18 @@ def check_files(files: dict[str, str]) -> GuardrailResult:
                 f"Security policy: public GCS bucket member '{pub.group(1)}' is blocked."
             )
 
-    # 5. Enforce scale-to-zero on Cloud Run v2
+    # 5. Scale-to-zero check on Cloud Run v2
     for min_inst in MIN_INSTANCE_RE.finditer(combined):
         if int(min_inst.group(1)) > 0:
-            errors.append(
+            free_tier_eligible = False
+            msg = (
                 f"Cost policy: Cloud Run min_instance_count={min_inst.group(1)} "
-                "must be 0 to stay within free tier."
+                "exceeds free-tier scale-to-zero."
             )
+            if enforce_allowlist:
+                errors.append(msg)
+            else:
+                warnings.append(msg)
 
     # 6. Warn if GCS bucket omits uniform_bucket_level_access = true
     if "google_storage_bucket" in combined and not UNIFORM_ACCESS_RE.search(combined):
@@ -111,6 +127,7 @@ def check_files(files: dict[str, str]) -> GuardrailResult:
 
     return GuardrailResult(
         passed=len(errors) == 0,
+        free_tier_eligible=free_tier_eligible,
         resources_found=resources_found,
         errors=errors,
         warnings=warnings,

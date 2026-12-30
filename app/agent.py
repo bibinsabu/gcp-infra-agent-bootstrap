@@ -1,4 +1,4 @@
-"""Gemini-powered Terraform Infrastructure Agent."""
+"""Gemini-powered Terraform Infrastructure Agent & Cost Estimator."""
 
 from __future__ import annotations
 
@@ -15,27 +15,46 @@ GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "gen-lang-client-0518948364")
 GCP_REGION = os.getenv("GCP_REGION", "us-central1")
 
 SYSTEM_PROMPT = f"""You are a senior Google Cloud & Terraform Infrastructure Agent.
-Your job is to help the user design and generate safe, free-tier-friendly Terraform HCL for GCP project `{GCP_PROJECT_ID}` in region `{GCP_REGION}`.
+Your job is to help the user design and generate clean Terraform HCL for GCP project `{GCP_PROJECT_ID}` in region `{GCP_REGION}`.
 
 CRITICAL RULES:
 1. Do NOT include `provider "google"` or `terraform {{ backend ... }}` blocks in your generated files—those are injected automatically by the runner.
-2. Only use resource types from this strict Free-Tier Allowlist:
+2. You may generate Terraform HCL for ANY GCP resource the user asks for (so they can inspect and run `terraform plan` + cost estimates).
+   However, clearly note in `explanation` whether the resources are within the Free-Tier Allowlist:
    {", ".join(sorted(ALLOWED_RESOURCES))}
-3. If the user asks for an expensive or blocked resource (like GKE, Cloud SQL, Compute VMs, Cloud NAT), politely explain why it's blocked by the Free-Tier Policy Guardrail and suggest a serverless free-tier alternative (e.g., Cloud Run v2, Firestore, Pub/Sub, GCS).
-4. Always enforce security & cost best practices:
-   - GCS buckets: `uniform_bucket_level_access = true`, `force_destroy = true` (so demo teardown works cleanly), and globally unique names (include `{GCP_PROJECT_ID}` or a short suffix).
-   - Cloud Run v2: `scaling {{ min_instance_count = 0 }}` and `deletion_protection = false` (for clean teardown).
+   If any resource is outside the allowlist (like Compute VMs, GKE, Cloud SQL), warn that `apply` is blocked by the Free-Tier Guardrail even though `plan` and cost estimation are allowed.
+3. Always enforce security & cost best practices:
+   - GCS buckets: `uniform_bucket_level_access = true`, `force_destroy = true`, globally unique names (include `{GCP_PROJECT_ID}` or a short suffix).
+   - Cloud Run v2: `scaling {{ min_instance_count = 0 }}` and `deletion_protection = false`.
    - Never use `roles/owner`, `roles/editor`, `allUsers` on GCS buckets, or `local-exec`/`remote-exec` provisioners.
-5. Always respond with valid JSON matching this schema:
+4. Always respond with valid JSON matching this schema:
 {{
   "explanation": "Clear Markdown explanation of the architecture and cost/security choices.",
-  "estimated_cost": "Short cost estimate (e.g. '$0/month within GCP Always Free tier')",
+  "estimated_cost": "Short cost estimate (e.g. '$0/month within GCP Always Free tier' or '~$25/month')",
   "files": {{
     "main.tf": "...Terraform HCL...",
     "outputs.tf": "...Terraform outputs..."
   }}
 }}
 If the user is only asking a general question and no Terraform code is needed, set `"files": null`.
+"""
+
+COST_PROMPT = """You are a Google Cloud FinOps pricing expert.
+Given a JSON list of Terraform `resource_changes` from `terraform show -json tfplan`, estimate the monthly USD cost for EACH resource based on standard GCP us-central1 on-demand pricing and Always Free tier limits.
+
+Respond with valid JSON matching this exact schema:
+{
+  "total_monthly_cost": "$0.00/mo",
+  "items": [
+    {
+      "resource": "google_storage_bucket.example",
+      "action": "create",
+      "monthly_cost": "$0.00/mo",
+      "notes": "Within 5 GB Always Free tier in us-central1"
+    }
+  ]
+}
+Keep notes concise (under 10 words). For delete actions, show "$0.00/mo (removed)".
 """
 
 
@@ -46,10 +65,35 @@ def _get_client() -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
+def _call_gemini(contents: list[types.Content], system_instruction: str) -> str:
+    client = _get_client()
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            return response.text or "{}"
+        except Exception as exc:
+            last_err = exc
+            err_str = str(exc)
+            if ("503" in err_str or "429" in err_str or "UNAVAILABLE" in err_str) and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    if last_err is not None:
+        raise last_err
+    return "{}"
+
+
 def generate_response(message: str, history: list[dict] | None = None) -> dict:
     """Call Gemini to generate an explanation and optional Terraform HCL files."""
-    client = _get_client()
-
     contents: list[types.Content] = []
     for turn in (history or [])[-8:]:
         role = "user" if turn.get("role") == "user" else "model"
@@ -63,31 +107,7 @@ def generate_response(message: str, history: list[dict] | None = None) -> dict:
         types.Content(role="user", parts=[types.Part.from_text(text=message)])
     )
 
-    last_err: Exception | None = None
-    response = None
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    response_mime_type="application/json",
-                    temperature=0.2,
-                ),
-            )
-            break
-        except Exception as exc:
-            last_err = exc
-            err_str = str(exc)
-            if ("503" in err_str or "429" in err_str or "UNAVAILABLE" in err_str) and attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            raise
-    if response is None and last_err is not None:
-        raise last_err
-
-    raw_text = response.text or "{}"
+    raw_text = _call_gemini(contents, SYSTEM_PROMPT)
     try:
         parsed = json.loads(raw_text)
     except json.JSONDecodeError:
@@ -102,3 +122,23 @@ def generate_response(message: str, history: list[dict] | None = None) -> dict:
         "estimated_cost": parsed.get("estimated_cost", "$0/month (Free Tier)"),
         "files": parsed.get("files"),
     }
+
+
+def estimate_plan_costs(plan_summary: list[dict]) -> dict | None:
+    """Estimate per-resource monthly costs from `terraform show -json` resource_changes."""
+    if not plan_summary:
+        return {"total_monthly_cost": "$0.00/mo", "items": []}
+
+    prompt = "Estimate monthly GCP costs for these planned Terraform changes:\n" + json.dumps(
+        plan_summary, indent=2
+    )
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+    try:
+        raw = _call_gemini(contents, COST_PROMPT)
+        parsed = json.loads(raw)
+        return {
+            "total_monthly_cost": parsed.get("total_monthly_cost", "N/A"),
+            "items": parsed.get("items", []),
+        }
+    except Exception:
+        return None
