@@ -34,7 +34,7 @@ Cloud Run (FastAPI + Terraform CLI + Pre-warmed Google Provider Cache)
 | :--- | :--- | :--- |
 | **GCP Infra Project** | `gen-lang-client-0518948364` (billing linked) | Hosts Cloud Run, Artifact Registry, Secret Manager, GCS state bucket, and agent-managed demo resources. |
 | **Gemini API Key (AI Studio)** | `gen-lang-client-0381395692` (**unbilled Free Tier**) | Created in [Google AI Studio](https://aistudio.google.com/apikey) in a separate unbilled project so `gemini-3.5-flash-lite` stays on the **Free Tier** (avoids `402` prepayment errors on billed projects). Stored in Secret Manager as `gemini-api-key`. |
-| **GitHub Fine-Grained PAT** | `bibinsabu/gcp-infra-agent` only | Scoped to this single repo with `Contents: Read & write`, `Pull requests: Read & write`, and `Metadata: Read-only`. Stored in Secret Manager as `github-token`. |
+| **GitHub Fine-Grained PAT** | `bibinsabu/gcp-infra-deployments` only | Scoped strictly to the separate deployments repo (isolating bootstrap/app code from agent PRs) with `Contents: Read & write`, `Pull requests: Read & write`, and `Metadata: Read-only`. Stored in Secret Manager as `github-token`. |
 
 ---
 

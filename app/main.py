@@ -66,7 +66,7 @@ async def get_config():
     return {
         "project_id": tf_runner.GCP_PROJECT_ID,
         "region": tf_runner.GCP_REGION,
-        "github_repo": os.getenv("GITHUB_REPO", "bibinsabu/gcp-infra-agent"),
+        "github_repo": os.getenv("GITHUB_REPO", "bibinsabu/gcp-infra-deployments"),
         "github_enabled": bool(os.getenv("GITHUB_TOKEN", "").strip()),
         "allowlist": sorted(guardrail.ALLOWED_RESOURCES),
     }

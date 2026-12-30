@@ -13,7 +13,7 @@ variable "region" {
 variable "github_repo" {
   description = "GitHub repository (owner/repo) for PR creation"
   type        = string
-  default     = "bibinsabu/gcp-infra-agent"
+  default     = "bibinsabu/gcp-infra-deployments"
 }
 
 variable "deploy_cloud_run" {

@@ -24,7 +24,7 @@ def create_pull_request(
 ) -> dict:
     """Create a branch, commit generated .tf files under generated-infra/, and open a PR."""
     token = os.getenv("GITHUB_TOKEN", "").strip()
-    repo = os.getenv("GITHUB_REPO", "bibinsabu/gcp-infra-agent").strip()
+    repo = os.getenv("GITHUB_REPO", "bibinsabu/gcp-infra-deployments").strip()
 
     if not token:
         return {"success": False, "error": "GITHUB_TOKEN is not configured."}
