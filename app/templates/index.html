@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GCP Infra Agent — AI Terraform Architect</title>
+  <title>GCP Infra Agent — AI Terraform Workbench</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
-    pre { background: #090d16; padding: 0.9rem; border-radius: 0.65rem; overflow-x: auto; font-size: 0.8rem; border: 1px solid #1e293b; }
+    pre { background: #090d16; padding: 0.9rem; border-radius: 0.65rem; overflow-x: auto; font-size: 0.78rem; border: 1px solid #1e293b; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .prose p { margin-bottom: 0.5rem; }
     .prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.5rem; }
@@ -17,13 +17,13 @@
     .dot-3 { animation: pulseDot 1.2s infinite 0.4s; }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 h-screen flex overflow-hidden antialiased">
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden antialiased">
 
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-20 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
 
   <!-- Custom Modal -->
-  <div id="modalBackdrop" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4">
       <div class="flex items-start gap-3">
         <div id="modalIcon" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
@@ -45,117 +45,192 @@
     </div>
   </div>
 
-  <!-- Mobile Sidebar Backdrop -->
-  <div id="sidebarBackdrop" onclick="toggleSidebar(false)" class="hidden fixed inset-0 z-20 bg-slate-950/70 lg:hidden"></div>
-
-  <!-- Left Sessions Sidebar -->
-  <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-30 w-72 bg-slate-900/95 border-r border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
-    <div class="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
-      <button onclick="startNewChat()"
-        class="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-xl transition shadow-md shadow-indigo-500/20">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span>New Chat</span>
+  <!-- Top Header -->
+  <header class="h-14 shrink-0 border-b border-slate-800/90 bg-slate-900/95 backdrop-blur px-3 sm:px-5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button onclick="toggleSidebar(true)" class="lg:hidden p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <button onclick="toggleSidebar(false)" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-xs shadow-lg shadow-indigo-500/20 shrink-0">TF</div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="font-semibold text-sm text-white truncate">GCP Infra Agent</h1>
+          <span class="hidden sm:inline-block text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Workbench</span>
+        </div>
+        <p class="text-[11px] text-slate-400 truncate">
+          <span id="projectId" class="text-indigo-400 font-mono">loading...</span> · <span id="regionName" class="font-mono">us-central1</span>
+        </p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      <button onclick="toggleWorkbenchMobile(true)" class="md:hidden bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 text-xs font-medium px-2.5 py-1.5 rounded-xl">
+        Workbench
       </button>
-    </div>
 
-    <div class="px-3.5 pt-3 pb-1.5 flex items-center justify-between">
-      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Saved Sessions</span>
-      <button onclick="loadSessions()" title="Refresh sessions" class="text-[11px] text-slate-400 hover:text-indigo-300 transition">Refresh</button>
-    </div>
+      <button onclick="showManagedModal()" title="View active Terraform state resources"
+        class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs transition">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span class="text-slate-300 hidden sm:inline">Managed:</span>
+        <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
+      </button>
 
-    <div id="sessionList" class="flex-1 overflow-y-auto px-2.5 py-1 space-y-1">
-      <div class="text-xs text-slate-500 px-2 py-3">Loading sessions...</div>
-    </div>
+      <button id="destroyAllBtn" onclick="handleDestroy()"
+        class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-2.5 py-1.5 rounded-xl transition disabled:opacity-40">
+        Destroy All
+      </button>
 
-    <div class="p-3 border-t border-slate-800 bg-slate-950/40 text-[11px] text-slate-400 space-y-1">
-      <div class="flex items-center justify-between">
-        <span>PR Target</span>
-        <span id="prRepoBadge" class="font-mono text-indigo-300 truncate max-w-[155px]">loading...</span>
-      </div>
-      <div class="flex items-center justify-between">
-        <span>Session Store</span>
-        <span class="text-emerald-400">Firestore (Shared)</span>
-      </div>
-    </div>
-  </aside>
-
-  <!-- Main Workspace -->
-  <div class="flex-1 flex flex-col min-w-0">
-    <!-- Header -->
-    <header class="border-b border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <button onclick="toggleSidebar(true)" class="lg:hidden p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-sm shadow-lg shadow-indigo-500/20">TF</div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="font-semibold text-sm sm:text-base text-white">GCP Infra Agent</h1>
-            <span class="hidden sm:inline-block text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">HITL Terraform</span>
-          </div>
-          <p class="text-xs text-slate-400">
-            Project: <span id="projectId" class="text-indigo-400 font-mono">loading...</span>
-            · <span id="regionName" class="font-mono">us-central1</span>
-          </p>
-        </div>
+      <div id="pinUnlockedBadge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 text-xs text-emerald-300">
+        <span class="hidden sm:inline">Admin Unlocked</span>
+        <span class="sm:hidden">Admin</span>
+        <button onclick="lockAdmin()" class="text-slate-400 hover:text-white underline text-[11px]">Lock</button>
       </div>
 
-      <div class="flex items-center gap-2 flex-wrap">
-        <button onclick="showManagedModal()" title="View active Terraform state resources"
-          class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs transition">
-          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <span class="text-slate-300">Managed:</span>
-          <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
-        </button>
-
-        <button id="destroyAllBtn" onclick="handleDestroy()"
-          class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-3 py-1.5 rounded-xl transition disabled:opacity-40">
-          Destroy All
-        </button>
-
-        <div id="pinUnlockedBadge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5 text-xs text-emerald-300">
-          <span>Admin Unlocked</span>
-          <button onclick="lockAdmin()" class="text-slate-400 hover:text-white underline text-[11px]">Lock</button>
-        </div>
-
-        <form id="pinForm" onsubmit="verifyAndUnlock(event)" class="flex items-center gap-1.5">
-          <input id="adminPinInput" type="password" placeholder="Admin PIN"
-            class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs w-28 focus:outline-none focus:border-indigo-500 transition" />
-          <button type="submit" id="pinBtn"
-            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition">
-            Unlock
-          </button>
-        </form>
-      </div>
-    </header>
-
-    <!-- Chat Area -->
-    <main id="chatBox" class="flex-1 overflow-y-auto px-4 sm:px-6 py-6 max-w-4xl w-full mx-auto space-y-5"></main>
-
-    <!-- Input Bar -->
-    <footer class="border-t border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3">
-      <form id="chatForm" onsubmit="handleSubmit(event)" class="max-w-4xl mx-auto flex gap-2">
-        <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
-          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
-        <button id="sendBtn" type="submit"
-          class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-5 py-2.5 rounded-xl transition">
-          Send
+      <form id="pinForm" onsubmit="verifyAndUnlock(event)" class="flex items-center gap-1.5">
+        <input id="adminPinInput" type="password" placeholder="Admin PIN"
+          class="bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs w-24 sm:w-28 focus:outline-none focus:border-indigo-500 transition" />
+        <button type="submit" id="pinBtn"
+          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-xl transition">
+          Unlock
         </button>
       </form>
-    </footer>
+    </div>
+  </header>
+
+  <!-- 3-Pane Body -->
+  <div class="flex-1 flex min-h-0 overflow-hidden relative">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" onclick="toggleSidebar(false)" class="hidden fixed inset-0 z-20 bg-slate-950/70 lg:hidden"></div>
+
+    <!-- Pane 1: Saved Sessions Sidebar -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-30 w-64 shrink-0 bg-slate-900/95 border-r border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <button onclick="startNewChat()"
+          class="flex-1 flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-xl transition shadow-md shadow-indigo-500/20">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          <span>New Chat</span>
+        </button>
+        <button onclick="toggleSidebar(false)" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">✕</button>
+      </div>
+
+      <div class="px-3 pt-3 pb-1.5 flex items-center justify-between">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Saved Sessions</span>
+        <button onclick="loadSessions()" class="text-[11px] text-slate-400 hover:text-indigo-300 transition">Refresh</button>
+      </div>
+
+      <div id="sessionList" class="flex-1 overflow-y-auto px-2 py-1 space-y-1">
+        <div class="text-xs text-slate-500 px-2 py-3">Loading sessions...</div>
+      </div>
+
+      <div class="p-3 border-t border-slate-800 bg-slate-950/40 text-[11px] text-slate-400 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <span>PR Target</span>
+          <span id="prRepoBadge" class="font-mono text-indigo-300 truncate max-w-[140px]">loading...</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span>Session Store</span>
+          <span class="text-emerald-400">Firestore</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Pane 2: Chat Stream -->
+    <section class="flex-1 min-w-0 flex flex-col border-r border-slate-800/80 bg-slate-950">
+      <main id="chatBox" class="flex-1 overflow-y-auto px-4 py-5 space-y-4"></main>
+
+      <footer class="border-t border-slate-800/90 bg-slate-900/60 p-3">
+        <form id="chatForm" onsubmit="handleSubmit(event)" class="flex gap-2">
+          <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
+          <button id="sendBtn" type="submit"
+            class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition">
+            Send
+          </button>
+        </form>
+      </footer>
+    </section>
+
+    <!-- Pane 3: Terraform Workbench Inspector -->
+    <aside id="workbenchPane" class="fixed md:static inset-0 z-30 md:z-auto w-full md:w-[48%] xl:w-[50%] shrink-0 bg-slate-900/95 md:bg-slate-900/40 flex-col hidden md:flex">
+      <!-- Workbench Top Bar + Tabs -->
+      <div class="px-4 py-2.5 border-b border-slate-800 bg-slate-900/80 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <button onclick="setWbTab('code')" id="wbTabBtn-code" class="wb-tab-btn text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 text-indigo-300 transition">Code (.tf)</button>
+          <button onclick="setWbTab('plan')" id="wbTabBtn-plan" class="wb-tab-btn text-xs font-medium px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition">Cost &amp; Plan</button>
+          <button onclick="setWbTab('logs')" id="wbTabBtn-logs" class="wb-tab-btn text-xs font-medium px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 transition">Deploy &amp; PR</button>
+        </div>
+        <button onclick="toggleWorkbenchMobile(false)" class="md:hidden text-xs bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-lg text-slate-300">Close</button>
+      </div>
+
+      <!-- Workbench Content -->
+      <div id="wbBody" class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div id="wbEmpty" class="h-full flex flex-col items-center justify-center text-center px-6 py-12 space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 font-mono text-sm">HCL</div>
+          <div class="text-sm font-medium text-slate-200">Terraform Workbench</div>
+          <p class="text-xs text-slate-400 max-w-sm leading-relaxed">
+            Ask the agent to design any GCP infrastructure. Generated Terraform files, policy guardrails, per-resource cost estimates, and plan/apply controls appear here.
+          </p>
+        </div>
+
+        <div id="wbContent" class="hidden space-y-4">
+          <!-- Tab 1: Code (.tf) -->
+          <div id="wbPane-code" class="space-y-3">
+            <div id="wbBadges" class="space-y-2"></div>
+            <div class="rounded-xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+              <div id="wbFileTabs" class="flex gap-1 px-2 pt-2 border-b border-slate-800 bg-slate-900/60"></div>
+              <div id="wbFilePanes" class="p-2"></div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Cost & Plan -->
+          <div id="wbPane-plan" class="hidden space-y-3">
+            <div id="wbCostBox"></div>
+            <div id="wbPlanBox" class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">
+              Click <span class="text-sky-300 font-medium">1. Run Plan</span> below to run a live <code>terraform plan</code> against GCP and refresh the cost breakdown.
+            </div>
+          </div>
+
+          <!-- Tab 3: Deploy & PR -->
+          <div id="wbPane-logs" class="hidden space-y-3">
+            <div id="wbDeployBox" class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">
+              Unlock with Admin PIN to run <span class="text-emerald-300 font-medium">2. Apply</span>, <span class="text-violet-300 font-medium">Open GitHub PR</span>, or <span class="text-rose-300 font-medium">Destroy</span>.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sticky Workbench Action Footer -->
+      <div id="wbFooter" class="hidden border-t border-slate-800 bg-slate-900/90 px-4 py-3 flex flex-wrap items-center gap-2">
+        <button id="wbPlanBtn" onclick="runPlan()" class="tf-action-btn bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+          1. Run Plan
+        </button>
+        <button id="wbApplyBtn" onclick="runApply()" class="tf-action-btn bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+          2. Apply (Admin)
+        </button>
+        <button id="wbPrBtn" onclick="openPR()" class="tf-action-btn bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+          Open GitHub PR
+        </button>
+        <button id="wbDestroyBtn" onclick="handleDestroy()" class="tf-action-btn bg-rose-600/80 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+          Destroy
+        </button>
+        <label class="ml-auto flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+          <input id="wbAutoPr" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
+          <span>Auto-PR on Apply</span>
+        </label>
+      </div>
+    </aside>
   </div>
 
 <script>
   const chatBox = document.getElementById("chatBox");
   const msgInput = document.getElementById("msgInput");
   const sendBtn = document.getElementById("sendBtn");
+
   let history = [];
   let currentSessionId = null;
-  let latestFiles = null;
   const cardMeta = {};
+  let activeCardId = null;
   let managedResources = [];
   let sessionsCache = [];
   let adminPin = sessionStorage.getItem("adminPin") || "";
@@ -167,28 +242,26 @@
       <div>
         <h2 class="text-base font-semibold text-white">Build Safe, Free-Tier GCP Infrastructure with Natural Language</h2>
         <p class="text-xs sm:text-sm text-slate-400 mt-1 leading-relaxed">
-          Describe any GCP infrastructure you want to design. Everyone can generate HCL, run
-          <code class="text-indigo-300">terraform fmt</code> / <code class="text-indigo-300">validate</code>, and run a real
-          <code class="text-sky-300">terraform plan</code> with per-resource monthly cost estimates.
-          Admin PIN is required for <code class="text-emerald-300">apply</code>, <code class="text-rose-300">destroy</code>, and GitHub PRs.
+          Describe any GCP infrastructure you want to design. Everyone can generate HCL, view immediate per-resource cost estimates, and run a real
+          <code class="text-sky-300">terraform plan</code> in the right-hand Workbench. Admin PIN is required for <code class="text-emerald-300">apply</code>, <code class="text-rose-300">destroy</code>, and GitHub PRs.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button onclick="sendPrompt('Create a private GCS bucket with 30-day lifecycle auto-delete and uniform bucket-level access')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
           Private GCS bucket (30d auto-delete)
         </button>
         <button onclick="sendPrompt('Create a Pub/Sub topic with a pull subscription and a dedicated service account')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
           Pub/Sub topic + subscription + SA
         </button>
         <button onclick="sendPrompt('Create a minimal Cloud Run v2 hello-world service that scales to zero')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
           Cloud Run v2 service (scale to 0)
         </button>
         <button onclick="sendPrompt('Create a GKE Kubernetes cluster with 3 nodes')"
-          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3.5 py-1.5 transition text-left">
-          Test Guardrail: GKE Cluster (Blocked)
+          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3 py-1.5 transition text-left">
+          GKE Cluster (Plan + Cost Estimate)
         </button>
       </div>
     </div>
@@ -197,13 +270,22 @@
   function toggleSidebar(open) {
     const sb = document.getElementById("sidebar");
     const bd = document.getElementById("sidebarBackdrop");
-    if (open) {
-      sb.classList.remove("-translate-x-full");
-      bd.classList.remove("hidden");
-    } else {
-      sb.classList.add("-translate-x-full");
-      bd.classList.add("hidden");
-    }
+    sb.classList.toggle("-translate-x-full", !open);
+    bd.classList.toggle("hidden", !open);
+  }
+
+  function toggleWorkbenchMobile(open) {
+    const wb = document.getElementById("workbenchPane");
+    wb.classList.toggle("hidden", !open);
+    wb.classList.toggle("flex", open);
+  }
+
+  function setWbTab(tab) {
+    ["code", "plan", "logs"].forEach(t => {
+      document.getElementById(`wbPane-${t}`).classList.toggle("hidden", t !== tab);
+      const btn = document.getElementById(`wbTabBtn-${t}`);
+      btn.className = `wb-tab-btn text-xs font-medium px-3 py-1.5 rounded-lg transition ${t === tab ? "bg-slate-800 text-indigo-300" : "text-slate-400 hover:text-slate-200"}`;
+    });
   }
 
   function showToast(msg, type = "info") {
@@ -267,7 +349,6 @@
         cancelBtn.onclick = null;
         resolve(val);
       };
-
       cancelBtn.onclick = () => cleanup(null);
       confirmBtn.onclick = () => cleanup(inputDefault !== null ? inputEl.value.trim() : true);
     });
@@ -289,8 +370,8 @@
       if (busy) {
         btn.dataset.origDisabled = btn.disabled ? "1" : "0";
         btn.disabled = true;
-      } else {
-        if (btn.dataset.origDisabled === "0") btn.disabled = false;
+      } else if (btn.dataset.origDisabled === "0") {
+        btn.disabled = false;
       }
     });
     if (activeBtn) {
@@ -328,7 +409,7 @@
     if (!candidate) return showToast("Please enter an Admin PIN.", "error");
 
     btn.disabled = true;
-    btn.textContent = "Checking...";
+    btn.textContent = "...";
     const ok = await verifyPinSilently(candidate);
     btn.disabled = false;
     btn.textContent = "Unlock";
@@ -373,7 +454,7 @@
   function renderSessionList() {
     const list = document.getElementById("sessionList");
     if (!sessionsCache.length) {
-      list.innerHTML = `<div class="text-xs text-slate-500 px-2.5 py-4 text-center">No saved sessions yet. Start a chat!</div>`;
+      list.innerHTML = `<div class="text-xs text-slate-500 px-2.5 py-4 text-center">No saved sessions yet.</div>`;
       return;
     }
     list.innerHTML = sessionsCache.map(s => {
@@ -385,7 +466,7 @@
         ? `<button onclick="event.stopPropagation(); deleteSession('${s.id}')" title="Delete session" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-400 p-1 rounded transition">✕</button>`
         : "";
       return `
-        <div onclick="openSession('${s.id}')" class="group cursor-pointer border ${cls} rounded-xl px-3 py-2 transition flex items-start justify-between gap-2">
+        <div onclick="openSession('${s.id}')" class="group cursor-pointer border ${cls} rounded-xl px-2.5 py-2 transition flex items-start justify-between gap-2">
           <div class="min-w-0 flex-1">
             <div class="text-xs font-medium truncate">${escapeHtml(s.title)}</div>
             <div class="text-[10px] text-slate-400 mt-0.5">${formatRelTime(s.updated_at)} · ${Math.ceil((s.message_count || 0) / 2)} turns</div>
@@ -396,11 +477,18 @@
     }).join("");
   }
 
+  function clearWorkbench() {
+    activeCardId = null;
+    document.getElementById("wbEmpty").classList.remove("hidden");
+    document.getElementById("wbContent").classList.add("hidden");
+    document.getElementById("wbFooter").classList.add("hidden");
+  }
+
   function startNewChat() {
     currentSessionId = null;
     history = [];
-    latestFiles = null;
     chatBox.innerHTML = WELCOME_HTML;
+    clearWorkbench();
     renderSessionList();
     toggleSidebar(false);
     msgInput.focus();
@@ -414,8 +502,8 @@
       });
       currentSessionId = sess.id;
       history = [];
-      latestFiles = null;
       chatBox.innerHTML = "";
+      clearWorkbench();
 
       for (const msg of (sess.messages || [])) {
         if (msg.role === "user") {
@@ -487,15 +575,14 @@
   function appendUserBubble(text) {
     const div = document.createElement("div");
     div.className = "flex justify-end";
-    div.innerHTML = `<div class="bg-indigo-600 text-white text-sm rounded-2xl rounded-br-sm px-4 py-2.5 max-w-2xl shadow-md">${escapeHtml(text)}</div>`;
+    div.innerHTML = `<div class="bg-indigo-600 text-white text-sm rounded-2xl rounded-br-sm px-4 py-2.5 max-w-xl shadow-md">${escapeHtml(text)}</div>`;
     chatBox.appendChild(div);
     chatBox.scrollTop = chatBox.scrollHeight;
   }
 
   function appendThinkingBubble() {
     const div = document.createElement("div");
-    div.id = "thinkingBubble";
-    div.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center gap-2 text-xs text-slate-400 w-fit";
+    div.className = "bg-slate-900 border border-slate-800 rounded-2xl p-3.5 flex items-center gap-2 text-xs text-slate-400 w-fit";
     div.innerHTML = `<span>Agent is designing Terraform</span><span class="dot-1">●</span><span class="dot-2">●</span><span class="dot-3">●</span>`;
     chatBox.appendChild(div);
     chatBox.scrollTop = chatBox.scrollHeight;
@@ -509,33 +596,58 @@
     setTimeout(() => { btn.textContent = orig; }, 1500);
   }
 
-  function switchTab(cardId, idx) {
-    document.querySelectorAll(`.${cardId}-tab`).forEach((b, i) => {
-      b.className = `${cardId}-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === idx ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}`;
+  function switchWbFileTab(idx) {
+    document.querySelectorAll(".wb-file-tab").forEach((b, i) => {
+      b.className = `wb-file-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === idx ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}`;
     });
-    document.querySelectorAll(`.${cardId}-pane`).forEach((p, i) => {
+    document.querySelectorAll(".wb-file-pane").forEach((p, i) => {
       p.classList.toggle("hidden", i !== idx);
     });
   }
 
-  function appendAgentCard(data) {
-    const card = document.createElement("div");
-    card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg";
-
-    const costBadge = data.estimated_cost
-      ? `<span class="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">${escapeHtml(data.estimated_cost)}</span>`
-      : "";
-
-    let html = `
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Infra Agent</span>
-        ${costBadge}
+  function renderCostHtml(breakdown, label = "Estimated Monthly Cost (Pre-Plan)") {
+    if (!breakdown || !breakdown.items || !breakdown.items.length) {
+      return `<div class="text-xs text-slate-400 border border-slate-800 rounded-xl p-3">No cost items available.</div>`;
+    }
+    const rows = breakdown.items.map(it => `
+      <tr class="border-t border-slate-800/80">
+        <td class="py-1.5 px-2.5 font-mono text-slate-200">${escapeHtml(it.resource || "")}</td>
+        <td class="py-1.5 px-2.5 text-sky-300">${escapeHtml(it.action || "create")}</td>
+        <td class="py-1.5 px-2.5 font-semibold text-emerald-300 whitespace-nowrap">${escapeHtml(it.monthly_cost || "")}</td>
+        <td class="py-1.5 px-2.5 text-slate-400">${escapeHtml(it.notes || "")}</td>
+      </tr>
+    `).join("");
+    return `
+      <div class="border border-emerald-500/30 bg-emerald-950/15 rounded-xl overflow-hidden">
+        <div class="px-3 py-2 bg-emerald-950/30 border-b border-emerald-500/20 flex items-center justify-between text-xs">
+          <span class="font-semibold text-emerald-300">${escapeHtml(label)}</span>
+          <span class="font-mono font-semibold text-emerald-200">Total: ${escapeHtml(breakdown.total_monthly_cost || "N/A")}</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-[11px]">
+            <thead class="text-slate-400 bg-slate-900/50">
+              <tr><th class="py-1.5 px-2.5">Resource</th><th class="py-1.5 px-2.5">Action</th><th class="py-1.5 px-2.5">Est. Cost</th><th class="py-1.5 px-2.5">Notes</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
       </div>
-      <div class="prose prose-invert text-sm text-slate-200 max-w-none">${marked.parse(data.explanation || "")}</div>
     `;
+  }
 
-    if (data.guardrail) {
-      const g = data.guardrail;
+  function selectWorkbench(cardId, openMobile = false) {
+    const meta = cardMeta[cardId];
+    if (!meta) return;
+    activeCardId = cardId;
+
+    document.getElementById("wbEmpty").classList.add("hidden");
+    document.getElementById("wbContent").classList.remove("hidden");
+    document.getElementById("wbFooter").classList.remove("hidden");
+
+    // Badges
+    let badgesHtml = "";
+    if (meta.guardrail) {
+      const g = meta.guardrail;
       const isFreeTier = g.free_tier_eligible !== false;
       const gClass = !g.passed
         ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
@@ -552,96 +664,97 @@
         ...(g.warnings || []).map(w => `<li>• ${escapeHtml(w)}</li>`),
         ...(g.resources_found || []).map(r => `<li>• <code>${escapeHtml(r)}</code></li>`)
       ].join("");
-      html += `
-        <div class="border ${gClass} rounded-xl p-3 text-xs space-y-1">
-          <div class="font-semibold">${gTitle}</div>
-          <ul class="space-y-0.5">${details}</ul>
-        </div>
-      `;
+      badgesHtml += `<div class="border ${gClass} rounded-xl p-3 text-xs space-y-1"><div class="font-semibold">${gTitle}</div><ul class="space-y-0.5">${details}</ul></div>`;
     }
-
-    if (data.validation) {
-      const v = data.validation;
+    if (meta.validation) {
+      const v = meta.validation;
       const vClass = v.valid ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300";
-      html += `
-        <details class="border ${vClass} rounded-xl p-3 text-xs">
-          <summary class="cursor-pointer font-semibold">terraform validate: ${v.valid ? "Valid" : "Failed"}</summary>
-          <pre class="mt-2 text-slate-300">${escapeHtml(v.output || "")}</pre>
-        </details>
-      `;
+      badgesHtml += `<details class="border ${vClass} rounded-xl p-3 text-xs"><summary class="cursor-pointer font-semibold">terraform validate: ${v.valid ? "Valid" : "Failed"}</summary><pre class="mt-2 text-slate-300">${escapeHtml(v.output || "")}</pre></details>`;
     }
+    document.getElementById("wbBadges").innerHTML = badgesHtml;
 
+    // Files
+    const entries = Object.entries(meta.files || {});
+    document.getElementById("wbFileTabs").innerHTML = entries.map(([name], i) => `
+      <button onclick="switchWbFileTab(${i})" class="wb-file-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === 0 ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}">${escapeHtml(name)}</button>
+    `).join("");
+    document.getElementById("wbFilePanes").innerHTML = entries.map(([, code], i) => `
+      <div class="wb-file-pane relative ${i === 0 ? "" : "hidden"}">
+        <button onclick="copyCode(this, '${encodeURIComponent(code)}')" class="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 px-2 py-1 rounded-md transition">Copy</button>
+        <pre><code class="text-slate-200">${escapeHtml(code)}</code></pre>
+      </div>
+    `).join("");
+
+    // Cost & Plan
+    document.getElementById("wbCostBox").innerHTML = renderCostHtml(
+      meta.planCostBreakdown || meta.costBreakdown,
+      meta.planCostBreakdown ? "Estimated Monthly Cost (from plan.json)" : "Estimated Monthly Cost (Pre-Plan)"
+    );
+    document.getElementById("wbPlanBox").innerHTML = meta.planOutput
+      ? `<div class="border ${meta.planSuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.planSuccess ? "text-sky-300" : "text-rose-300"}">${meta.planSuccess ? "Terraform Plan Output" : "Plan Failed"}</div><pre class="text-slate-300 max-h-80 overflow-y-auto">${escapeHtml(meta.planOutput)}</pre></div>`
+      : `<div class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">Click <span class="text-sky-300 font-medium">1. Run Plan</span> below to run a live <code>terraform plan</code> against GCP.</div>`;
+
+    // Deploy logs
+    document.getElementById("wbDeployBox").innerHTML = meta.deployOutput
+      ? `<div class="border ${meta.deploySuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.deploySuccess ? "text-emerald-300" : "text-rose-300"}">${escapeHtml(meta.deployTitle || "Output")}</div><pre class="text-slate-300 max-h-80 overflow-y-auto">${escapeHtml(meta.deployOutput)}</pre></div>`
+      : `<div class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">Unlock with Admin PIN to run <span class="text-emerald-300 font-medium">2. Apply</span>, <span class="text-violet-300 font-medium">Open GitHub PR</span>, or <span class="text-rose-300 font-medium">Destroy</span>.</div>`;
+
+    // Button states
+    const canPlan = meta.guardrail && meta.guardrail.passed && meta.validation && meta.validation.valid;
+    const canApply = canPlan && (meta.guardrail.free_tier_eligible !== false);
+    document.getElementById("wbPlanBtn").disabled = !canPlan;
+    document.getElementById("wbApplyBtn").disabled = !canApply;
+    document.getElementById("wbApplyBtn").title = canApply ? "Requires Admin PIN" : "Blocked: outside free-tier allowlist";
+    document.getElementById("wbPrBtn").disabled = !canPlan;
+
+    if (openMobile) toggleWorkbenchMobile(true);
+  }
+
+  function appendAgentCard(data) {
+    const card = document.createElement("div");
+    card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5 shadow-md";
+
+    const costBadge = data.estimated_cost
+      ? `<span class="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">${escapeHtml(data.estimated_cost)}</span>`
+      : "";
+
+    let footerPill = "";
     if (data.files && Object.keys(data.files).length > 0) {
-      latestFiles = data.files;
       const cardId = "card-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       cardMeta[cardId] = {
         files: data.files,
         resources: (data.guardrail && data.guardrail.resources_found) || [],
+        guardrail: data.guardrail,
+        validation: data.validation,
+        costBreakdown: data.cost_breakdown,
         explanation: data.explanation || "",
         estimatedCost: data.estimated_cost || ""
       };
-      const entries = Object.entries(data.files);
-      const tabs = entries.map(([name], i) => `
-        <button onclick="switchTab('${cardId}', ${i})" class="${cardId}-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === 0 ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}">${escapeHtml(name)}</button>
-      `).join("");
-      const panes = entries.map(([, code], i) => `
-        <div class="${cardId}-pane relative ${i === 0 ? "" : "hidden"}">
-          <button onclick="copyCode(this, '${encodeURIComponent(code)}')" class="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 px-2 py-1 rounded-md transition">Copy</button>
-          <pre><code class="text-slate-200">${escapeHtml(code)}</code></pre>
+      const fileCount = Object.keys(data.files).length;
+      const resCount = cardMeta[cardId].resources.length;
+      footerPill = `
+        <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-400">${resCount} resource${resCount === 1 ? "" : "s"} · ${fileCount} file${fileCount === 1 ? "" : "s"}</span>
+          <button onclick="selectWorkbench('${cardId}', true)"
+            class="text-xs font-medium text-indigo-300 hover:text-indigo-200 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 px-3 py-1 rounded-lg transition">
+            Open in Workbench →
+          </button>
         </div>
-      `).join("");
-
-      const canPlan = data.guardrail && data.guardrail.passed && data.validation && data.validation.valid;
-      const canApply = canPlan && (data.guardrail.free_tier_eligible !== false);
-
-      html += `
-        <div class="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
-          <div class="flex gap-1 px-2 pt-2 border-b border-slate-800 bg-slate-900/50">${tabs}</div>
-          <div class="p-2">${panes}</div>
-        </div>
-        <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2 items-center">
-          <button onclick="runPlan('${cardId}', this)" ${canPlan ? "" : "disabled"}
-            class="tf-action-btn bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
-            1. Run Plan
-          </button>
-          <button onclick="runApply('${cardId}', this)" ${canApply ? "" : "disabled"}
-            title="${canApply ? "Requires Admin PIN" : "Blocked: outside free-tier allowlist"}"
-            class="tf-action-btn bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
-            2. Apply (Admin)
-          </button>
-          <button onclick="openPR('${cardId}', this)" ${canPlan ? "" : "disabled"}
-            class="tf-action-btn bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
-            Open GitHub PR
-          </button>
-          <button onclick="handleDestroy('${cardId}', this)"
-            class="tf-action-btn bg-rose-600/80 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
-            Destroy
-          </button>
-          <label class="ml-auto flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
-            <input id="${cardId}-autopr" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
-            <span>Auto-PR on Apply</span>
-          </label>
-        </div>
-        <div id="${cardId}-cost" class="hidden text-xs"></div>
-        <div id="${cardId}-output" class="hidden text-xs"></div>
       `;
+      setTimeout(() => selectWorkbench(cardId, false), 0);
     }
 
-    card.innerHTML = html;
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Infra Agent</span>
+        ${costBadge}
+      </div>
+      <div class="prose prose-invert text-xs sm:text-sm text-slate-200 max-w-none">${marked.parse(data.explanation || "")}</div>
+      ${footerPill}
+    `;
+
     chatBox.appendChild(card);
     chatBox.scrollTop = chatBox.scrollHeight;
-  }
-
-  function showActionOutput(cardId, title, text, isError = false) {
-    const el = document.getElementById(`${cardId}-output`);
-    if (!el) return;
-    el.classList.remove("hidden");
-    el.innerHTML = `
-      <div class="border ${isError ? "border-rose-500/40 bg-rose-950/30" : "border-slate-700 bg-slate-950"} rounded-xl p-3 space-y-1.5">
-        <div class="font-semibold ${isError ? "text-rose-300" : "text-sky-300"}">${escapeHtml(title)}</div>
-        <pre class="text-slate-300 max-h-72 overflow-y-auto">${escapeHtml(text)}</pre>
-      </div>
-    `;
   }
 
   function ensureAdmin() {
@@ -653,67 +766,41 @@
     return true;
   }
 
-  function renderCostTable(cardId, breakdown) {
-    const el = document.getElementById(`${cardId}-cost`);
-    if (!el) return;
-    if (!breakdown || !breakdown.items || !breakdown.items.length) {
-      el.classList.add("hidden");
-      return;
-    }
-    const rows = breakdown.items.map(it => `
-      <tr class="border-t border-slate-800/80">
-        <td class="py-1.5 px-2.5 font-mono text-slate-200">${escapeHtml(it.resource || "")}</td>
-        <td class="py-1.5 px-2.5 text-sky-300">${escapeHtml(it.action || "")}</td>
-        <td class="py-1.5 px-2.5 font-semibold text-emerald-300 whitespace-nowrap">${escapeHtml(it.monthly_cost || "")}</td>
-        <td class="py-1.5 px-2.5 text-slate-400">${escapeHtml(it.notes || "")}</td>
-      </tr>
-    `).join("");
-    el.classList.remove("hidden");
-    el.innerHTML = `
-      <div class="border border-emerald-500/30 bg-emerald-950/15 rounded-xl overflow-hidden">
-        <div class="px-3 py-2 bg-emerald-950/30 border-b border-emerald-500/20 flex items-center justify-between">
-          <span class="font-semibold text-emerald-300">Estimated Monthly Cost (from plan.json)</span>
-          <span class="font-mono font-semibold text-emerald-200">Total: ${escapeHtml(breakdown.total_monthly_cost || "N/A")}</span>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-[11px]">
-            <thead class="text-slate-400 bg-slate-900/50">
-              <tr><th class="py-1.5 px-2.5">Resource</th><th class="py-1.5 px-2.5">Action</th><th class="py-1.5 px-2.5">Est. Cost</th><th class="py-1.5 px-2.5">Notes</th></tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }
-
-  async function runPlan(cardId, btn) {
-    if (tfBusy) return;
-    const files = (cardMeta[cardId] && cardMeta[cardId].files) || latestFiles;
+  async function runPlan() {
+    if (!activeCardId || tfBusy) return;
+    const meta = cardMeta[activeCardId];
+    const btn = document.getElementById("wbPlanBtn");
     setTfBusy(true, btn, "Planning...");
-    showActionOutput(cardId, "Running terraform plan...", "Initializing remote state, computing diff, and estimating costs...");
+    setWbTab("plan");
+    meta.planSuccess = true;
+    meta.planOutput = "Initializing remote state, running terraform plan, and estimating costs...";
+    selectWorkbench(activeCardId);
+
     try {
       const res = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ files })
+        body: JSON.stringify({ files: meta.files })
       });
       const data = await res.json();
       if (!res.ok) {
-        showActionOutput(cardId, "Plan Error", data.detail || "Plan failed", true);
+        meta.planSuccess = false;
+        meta.planOutput = data.detail || "Plan failed";
       } else {
-        renderCostTable(cardId, data.cost_breakdown);
-        showActionOutput(cardId, data.success ? "Terraform Plan Output" : "Plan Failed", data.output, !data.success);
+        meta.planSuccess = data.success;
+        meta.planOutput = data.output;
+        if (data.cost_breakdown) meta.planCostBreakdown = data.cost_breakdown;
       }
+      selectWorkbench(activeCardId);
     } finally {
       setTfBusy(false, btn);
     }
   }
 
-  async function runApply(cardId, btn) {
-    if (!ensureAdmin() || tfBusy) return;
-    const autoPrEl = document.getElementById(`${cardId}-autopr`);
-    const autoPr = autoPrEl ? autoPrEl.checked : true;
+  async function runApply() {
+    if (!activeCardId || !ensureAdmin() || tfBusy) return;
+    const meta = cardMeta[activeCardId];
+    const autoPr = document.getElementById("wbAutoPr").checked;
     const ok = await showModal({
       title: "Apply Terraform Configuration?",
       body: autoPr
@@ -723,14 +810,15 @@
     });
     if (!ok) return;
 
-    const meta = cardMeta[cardId] || { files: latestFiles, resources: [], explanation: "", estimatedCost: "" };
-    const description = [
-      meta.explanation,
-      meta.estimatedCost ? `**Estimated Cost:** ${meta.estimatedCost}` : ""
-    ].filter(Boolean).join("\n\n");
-
+    const btn = document.getElementById("wbApplyBtn");
     setTfBusy(true, btn, "Applying...");
-    showActionOutput(cardId, "Running terraform apply...", "Provisioning resources in GCP...");
+    setWbTab("logs");
+    meta.deploySuccess = true;
+    meta.deployTitle = "Running terraform apply...";
+    meta.deployOutput = "Provisioning resources in GCP...";
+    selectWorkbench(activeCardId);
+
+    const description = [meta.explanation, meta.estimatedCost ? `**Estimated Cost:** ${meta.estimatedCost}` : ""].filter(Boolean).join("\n\n");
     try {
       const res = await fetch("/api/apply", {
         method: "POST",
@@ -744,25 +832,29 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        showActionOutput(cardId, "Apply Error", data.detail || "Unauthorized", true);
+        meta.deploySuccess = false;
+        meta.deployTitle = "Apply Error";
+        meta.deployOutput = data.detail || "Unauthorized";
         showToast("Apply failed.", "error");
       } else {
         updateStateCount(data.resources || []);
-        let outText = data.output || "";
+        meta.deploySuccess = data.success;
+        meta.deployTitle = data.success ? "Apply Succeeded" : "Apply Failed";
+        meta.deployOutput = data.output || "";
         if (data.pr && data.pr.success) {
-          outText += `\n\n--- Auto-Created GitHub PR ---\nPR #${data.pr.pr_number}: ${data.pr.pr_url}\nBranch: ${data.pr.branch}`;
+          meta.deployOutput += `\n\n--- Auto-Created GitHub PR ---\nPR #${data.pr.pr_number}: ${data.pr.pr_url}\nBranch: ${data.pr.branch}`;
           showToast(`Applied & opened PR #${data.pr.pr_number}!`, "success");
         } else {
           showToast(data.success ? "Terraform apply succeeded." : "Terraform apply failed.", data.success ? "success" : "error");
         }
-        showActionOutput(cardId, data.success ? "Apply Succeeded" : "Apply Failed", outText, !data.success);
       }
+      selectWorkbench(activeCardId);
     } finally {
       setTfBusy(false, btn);
     }
   }
 
-  async function handleDestroy(cardId = null, btn = null) {
+  async function handleDestroy() {
     if (!ensureAdmin() || tfBusy) return;
     const ok = await showModal({
       title: "Destroy Managed Resources?",
@@ -772,9 +864,16 @@
     });
     if (!ok) return;
 
-    const activeBtn = btn || document.getElementById("destroyAllBtn");
-    setTfBusy(true, activeBtn, "Destroying...");
-    if (cardId) showActionOutput(cardId, "Running terraform destroy...", "Tearing down managed resources...");
+    const btn = activeCardId ? document.getElementById("wbDestroyBtn") : document.getElementById("destroyAllBtn");
+    setTfBusy(true, btn, "Destroying...");
+    if (activeCardId) {
+      setWbTab("logs");
+      cardMeta[activeCardId].deploySuccess = true;
+      cardMeta[activeCardId].deployTitle = "Running terraform destroy...";
+      cardMeta[activeCardId].deployOutput = "Tearing down managed resources...";
+      selectWorkbench(activeCardId);
+    }
+
     try {
       const res = await fetch("/api/destroy", {
         method: "POST",
@@ -782,15 +881,25 @@
       });
       const data = await res.json();
       if (!res.ok) {
-        if (cardId) showActionOutput(cardId, "Destroy Error", data.detail || "Unauthorized", true);
+        if (activeCardId) {
+          cardMeta[activeCardId].deploySuccess = false;
+          cardMeta[activeCardId].deployTitle = "Destroy Error";
+          cardMeta[activeCardId].deployOutput = data.detail || "Unauthorized";
+          selectWorkbench(activeCardId);
+        }
         showToast(data.detail || "Destroy failed.", "error");
       } else {
         updateStateCount(data.resources || []);
-        if (cardId) showActionOutput(cardId, data.success ? "Destroy Succeeded" : "Destroy Failed", data.output, !data.success);
+        if (activeCardId) {
+          cardMeta[activeCardId].deploySuccess = data.success;
+          cardMeta[activeCardId].deployTitle = data.success ? "Destroy Succeeded" : "Destroy Failed";
+          cardMeta[activeCardId].deployOutput = data.output || "";
+          selectWorkbench(activeCardId);
+        }
         showToast(data.success ? "All managed resources destroyed." : "Destroy failed.", data.success ? "success" : "error");
       }
     } finally {
-      setTfBusy(false, activeBtn);
+      setTfBusy(false, btn);
     }
   }
 
@@ -801,25 +910,26 @@
     return labels.length > 3 ? `Add ${shown} (+${labels.length - 3} more)` : `Add ${shown}`;
   }
 
-  async function openPR(cardId, btn) {
-    if (!ensureAdmin() || tfBusy) return;
-    const meta = cardMeta[cardId] || { files: latestFiles, resources: [], explanation: "", estimatedCost: "" };
-    const defaultTitle = buildDefaultPrTitle(meta.resources);
+  async function openPR() {
+    if (!activeCardId || !ensureAdmin() || tfBusy) return;
+    const meta = cardMeta[activeCardId];
     const title = await showModal({
       title: "Open GitHub Pull Request",
       body: "Enter a short title for the Pull Request:",
       confirmText: "Create PR",
-      inputDefault: defaultTitle
+      inputDefault: buildDefaultPrTitle(meta.resources)
     });
     if (!title) return;
 
-    const description = [
-      meta.explanation,
-      meta.estimatedCost ? `**Estimated Cost:** ${meta.estimatedCost}` : ""
-    ].filter(Boolean).join("\n\n");
-
+    const description = [meta.explanation, meta.estimatedCost ? `**Estimated Cost:** ${meta.estimatedCost}` : ""].filter(Boolean).join("\n\n");
+    const btn = document.getElementById("wbPrBtn");
     setTfBusy(true, btn, "Creating PR...");
-    showActionOutput(cardId, "Opening GitHub PR...", "Committing files and creating Pull Request...");
+    setWbTab("logs");
+    meta.deploySuccess = true;
+    meta.deployTitle = "Opening GitHub PR...";
+    meta.deployOutput = "Committing files and creating Pull Request...";
+    selectWorkbench(activeCardId);
+
     try {
       const res = await fetch("/api/pr", {
         method: "POST",
@@ -828,12 +938,17 @@
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        showActionOutput(cardId, "GitHub PR Error", data.detail || data.error || "Failed", true);
+        meta.deploySuccess = false;
+        meta.deployTitle = "GitHub PR Error";
+        meta.deployOutput = data.detail || data.error || "Failed";
         showToast("Failed to create GitHub PR.", "error");
       } else {
-        showActionOutput(cardId, "Pull Request Created!", `PR #${data.pr_number}: ${data.pr_url}\nBranch: ${data.branch}`);
+        meta.deploySuccess = true;
+        meta.deployTitle = "Pull Request Created!";
+        meta.deployOutput = `PR #${data.pr_number}: ${data.pr_url}\nBranch: ${data.branch}`;
         showToast(`Opened PR #${data.pr_number}!`, "success");
       }
+      selectWorkbench(activeCardId);
     } finally {
       setTfBusy(false, btn);
     }

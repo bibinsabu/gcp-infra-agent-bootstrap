@@ -141,6 +141,7 @@ async def chat(req: ChatRequest):
     payload = {
         "explanation": result.get("explanation", ""),
         "estimated_cost": result.get("estimated_cost", ""),
+        "cost_breakdown": result.get("cost_breakdown"),
         "files": files,
         "guardrail": guardrail_res,
         "validation": validation_res,

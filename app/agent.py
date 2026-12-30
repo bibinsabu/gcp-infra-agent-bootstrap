@@ -31,12 +31,23 @@ CRITICAL RULES:
 {{
   "explanation": "Clear Markdown explanation of the architecture and cost/security choices.",
   "estimated_cost": "Short cost estimate (e.g. '$0/month within GCP Always Free tier' or '~$25/month')",
+  "cost_breakdown": {{
+    "total_monthly_cost": "$0.00/mo",
+    "items": [
+      {{
+        "resource": "google_storage_bucket.example",
+        "action": "create",
+        "monthly_cost": "$0.00/mo",
+        "notes": "Within 5 GB Always Free tier"
+      }}
+    ]
+  }},
   "files": {{
     "main.tf": "...Terraform HCL...",
     "outputs.tf": "...Terraform outputs..."
   }}
 }}
-If the user is only asking a general question and no Terraform code is needed, set `"files": null`.
+If the user is only asking a general question and no Terraform code is needed, set `"files": null` and `"cost_breakdown": null`.
 """
 
 COST_PROMPT = """You are a Google Cloud FinOps pricing expert.
@@ -120,6 +131,7 @@ def generate_response(message: str, history: list[dict] | None = None) -> dict:
     return {
         "explanation": parsed.get("explanation", ""),
         "estimated_cost": parsed.get("estimated_cost", "$0/month (Free Tier)"),
+        "cost_breakdown": parsed.get("cost_breakdown"),
         "files": parsed.get("files"),
     }
 
