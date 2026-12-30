@@ -52,27 +52,40 @@ def _provider_tf() -> str:
     )
 
 
-def _backend_tf() -> str:
+def _session_dir(session_id: str | None) -> Path:
+    if not session_id:
+        return WORKSPACE_DIR
+    safe = "".join(c for c in session_id if c.isalnum() or c in "-_") or "default"
+    return WORKSPACE_DIR / safe
+
+
+def _backend_tf(session_id: str | None = None) -> str:
     if not TF_STATE_BUCKET:
         return ""
+    prefix = f"{TF_STATE_PREFIX}/{session_id}" if session_id else TF_STATE_PREFIX
     return (
         'terraform {\n'
         '  backend "gcs" {\n'
         f'    bucket = "{TF_STATE_BUCKET}"\n'
-        f'    prefix = "{TF_STATE_PREFIX}"\n'
+        f'    prefix = "{prefix}"\n'
         '  }\n'
         '}\n'
     )
 
 
-def _write_tf_dir(target: Path, files: dict[str, str], include_backend: bool) -> None:
+def _write_tf_dir(
+    target: Path,
+    files: dict[str, str],
+    include_backend: bool,
+    session_id: str | None = None,
+) -> None:
     target.mkdir(parents=True, exist_ok=True)
     for item in target.glob("*.tf"):
         item.unlink()
 
     (target / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
     if include_backend:
-        backend_hcl = _backend_tf()
+        backend_hcl = _backend_tf(session_id)
         if backend_hcl:
             (target / "backend.tf").write_text(backend_hcl, encoding="utf-8")
 
@@ -163,14 +176,15 @@ def format_and_validate(files: dict[str, str]) -> dict:
     }
 
 
-def plan(files: dict[str, str]) -> dict:
-    """Write files to active workspace, init remote state, and run `terraform plan`."""
+def plan(files: dict[str, str], session_id: str | None = None) -> dict:
+    """Write files to session workspace, init remote state, and run `terraform plan`."""
+    cwd = _session_dir(session_id)
     with _TF_LOCK:
-        _write_tf_dir(WORKSPACE_DIR, files, include_backend=True)
+        _write_tf_dir(cwd, files, include_backend=True, session_id=session_id)
 
         init_code, init_out = _run_tf(
             ["init", "-reconfigure", "-no-color", "-input=false"],
-            cwd=WORKSPACE_DIR,
+            cwd=cwd,
             timeout=120,
         )
         if init_code != 0:
@@ -178,7 +192,7 @@ def plan(files: dict[str, str]) -> dict:
 
         code, out = _run_tf(
             ["plan", "-out=tfplan", "-no-color", "-input=false"],
-            cwd=WORKSPACE_DIR,
+            cwd=cwd,
             timeout=180,
         )
         if code != 0 and ("SERVICE_DISABLED" in out or "has not been used in project" in out):
@@ -186,59 +200,62 @@ def plan(files: dict[str, str]) -> dict:
                 "\n\n[Note] One or more GCP APIs required by this resource are not enabled "
                 f"in project '{GCP_PROJECT_ID}'. Enable the API or use a serverless free-tier alternative."
             )
-        plan_summary = _extract_plan_summary(WORKSPACE_DIR) if code == 0 else []
+        plan_summary = _extract_plan_summary(cwd) if code == 0 else []
         return {"success": code == 0, "output": out, "plan_summary": plan_summary}
 
 
-def apply() -> dict:
-    """Run `terraform apply -auto-approve` in the active workspace."""
+def apply(session_id: str | None = None) -> dict:
+    """Run `terraform apply -auto-approve` in the session workspace."""
+    cwd = _session_dir(session_id)
     with _TF_LOCK:
-        if not WORKSPACE_DIR.exists():
+        if not cwd.exists():
             return {"success": False, "output": "No planned workspace found. Run Plan first."}
         code, out = _run_tf(
             ["apply", "-auto-approve", "-no-color", "-input=false"],
-            cwd=WORKSPACE_DIR,
+            cwd=cwd,
             timeout=300,
         )
         return {"success": code == 0, "output": out}
 
 
-def destroy() -> dict:
-    """Run `terraform destroy -auto-approve` in the active workspace."""
+def destroy(session_id: str | None = None) -> dict:
+    """Run `terraform destroy -auto-approve` in the session workspace."""
+    cwd = _session_dir(session_id)
     with _TF_LOCK:
-        if not WORKSPACE_DIR.exists():
-            WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-        if TF_STATE_BUCKET and not (WORKSPACE_DIR / "backend.tf").exists():
-            (WORKSPACE_DIR / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
-            (WORKSPACE_DIR / "backend.tf").write_text(_backend_tf(), encoding="utf-8")
-            _run_tf(["init", "-reconfigure", "-no-color", "-input=false"], cwd=WORKSPACE_DIR)
+        if not cwd.exists():
+            cwd.mkdir(parents=True, exist_ok=True)
+        if TF_STATE_BUCKET and not (cwd / "backend.tf").exists():
+            (cwd / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
+            (cwd / "backend.tf").write_text(_backend_tf(session_id), encoding="utf-8")
+            _run_tf(["init", "-reconfigure", "-no-color", "-input=false"], cwd=cwd)
 
         code, out = _run_tf(
             ["destroy", "-auto-approve", "-no-color", "-input=false"],
-            cwd=WORKSPACE_DIR,
+            cwd=cwd,
             timeout=300,
         )
         return {"success": code == 0, "output": out}
 
 
-def list_state() -> list[str]:
-    """Return resources currently tracked in Terraform state."""
+def list_state(session_id: str | None = None) -> list[str]:
+    """Return resources currently tracked in Terraform state for the session."""
+    cwd = _session_dir(session_id)
     with _TF_LOCK:
-        if TF_STATE_BUCKET and not (WORKSPACE_DIR / ".terraform").exists():
-            WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-            (WORKSPACE_DIR / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
-            (WORKSPACE_DIR / "backend.tf").write_text(_backend_tf(), encoding="utf-8")
+        if TF_STATE_BUCKET and not (cwd / ".terraform").exists():
+            cwd.mkdir(parents=True, exist_ok=True)
+            (cwd / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
+            (cwd / "backend.tf").write_text(_backend_tf(session_id), encoding="utf-8")
             init_code, _ = _run_tf(
                 ["init", "-reconfigure", "-no-color", "-input=false"],
-                cwd=WORKSPACE_DIR,
+                cwd=cwd,
                 timeout=120,
             )
             if init_code != 0:
                 return []
-        elif not WORKSPACE_DIR.exists():
+        elif not cwd.exists():
             return []
 
-        code, out = _run_tf(["state", "list"], cwd=WORKSPACE_DIR, timeout=30)
+        code, out = _run_tf(["state", "list"], cwd=cwd, timeout=30)
         if code != 0 or not out:
             return []
         return [line.strip() for line in out.splitlines() if line.strip()]

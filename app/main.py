@@ -28,6 +28,7 @@ class ChatRequest(BaseModel):
 
 class FilesRequest(BaseModel):
     files: dict[str, str]
+    session_id: str | None = None
 
 
 class PRRequest(BaseModel):
@@ -38,9 +39,14 @@ class PRRequest(BaseModel):
 
 class ApplyRequest(BaseModel):
     files: dict[str, str] | None = None
+    session_id: str | None = None
     title: str = "Add applied GCP infrastructure"
     description: str = ""
     auto_pr: bool = True
+
+
+class DestroyRequest(BaseModel):
+    session_id: str | None = None
 
 
 def _build_pr_summary(description: str, resources: list[str], files: dict[str, str]) -> str:
@@ -92,8 +98,8 @@ async def get_config():
 
 
 @app.get("/api/state")
-async def get_state():
-    return {"resources": tf_runner.list_state()}
+async def get_state(session_id: str | None = None):
+    return {"resources": tf_runner.list_state(session_id)}
 
 
 @app.get("/api/sessions")
@@ -162,7 +168,7 @@ async def run_plan(req: FilesRequest):
             + "\n- ".join(guardrail_obj.errors),
             "cost_breakdown": None,
         }
-    plan_res = tf_runner.plan(req.files)
+    plan_res = tf_runner.plan(req.files, session_id=req.session_id)
     cost_breakdown = None
     if plan_res.get("success") and plan_res.get("plan_summary"):
         cost_breakdown = agent.estimate_plan_costs(plan_res["plan_summary"])
@@ -176,6 +182,7 @@ async def run_apply(
     x_admin_pin: str | None = Header(default=None),
 ):
     _require_admin(x_admin_pin)
+    sid = req.session_id if req else None
     if req and req.files:
         guardrail_obj = guardrail.check_files(req.files, enforce_allowlist=True)
         if not guardrail_obj.passed:
@@ -183,14 +190,14 @@ async def run_apply(
                 "success": False,
                 "output": "Apply blocked by Free-Tier Policy Guardrail:\n- "
                 + "\n- ".join(guardrail_obj.errors),
-                "resources": tf_runner.list_state(),
+                "resources": tf_runner.list_state(sid),
                 "pr": None,
             }
     else:
         guardrail_obj = None
 
-    res = tf_runner.apply()
-    res["resources"] = tf_runner.list_state()
+    res = tf_runner.apply(session_id=sid)
+    res["resources"] = tf_runner.list_state(sid)
     res["pr"] = None
 
     if (
@@ -211,10 +218,14 @@ async def run_apply(
 
 
 @app.post("/api/destroy")
-async def run_destroy(x_admin_pin: str | None = Header(default=None)):
+async def run_destroy(
+    req: DestroyRequest | None = None,
+    x_admin_pin: str | None = Header(default=None),
+):
     _require_admin(x_admin_pin)
-    res = tf_runner.destroy()
-    res["resources"] = tf_runner.list_state()
+    sid = req.session_id if req else None
+    res = tf_runner.destroy(session_id=sid)
+    res["resources"] = tf_runner.list_state(sid)
     return res
 
 
