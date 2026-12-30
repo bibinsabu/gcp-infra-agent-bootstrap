@@ -17,7 +17,7 @@
     .dot-3 { animation: pulseDot 1.2s infinite 0.4s; }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 h-screen flex flex-col antialiased">
+<body class="bg-slate-950 text-slate-100 h-screen flex overflow-hidden antialiased">
 
   <!-- Toast Container -->
   <div id="toastContainer" class="fixed bottom-20 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
@@ -45,53 +45,124 @@
     </div>
   </div>
 
-  <!-- Header -->
-  <header class="border-b border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-3">
-      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-sm shadow-lg shadow-indigo-500/20">TF</div>
-      <div>
-        <div class="flex items-center gap-2">
-          <h1 class="font-semibold text-sm sm:text-base text-white">GCP Infra Agent</h1>
-          <span class="hidden sm:inline-block text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">HITL Terraform</span>
-        </div>
-        <p class="text-xs text-slate-400">
-          Project: <span id="projectId" class="text-indigo-400 font-mono">loading...</span>
-          · <span id="regionName" class="font-mono">us-central1</span>
-        </p>
-      </div>
+  <!-- Mobile Sidebar Backdrop -->
+  <div id="sidebarBackdrop" onclick="toggleSidebar(false)" class="hidden fixed inset-0 z-20 bg-slate-950/70 lg:hidden"></div>
+
+  <!-- Left Sessions Sidebar -->
+  <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-30 w-72 bg-slate-900/95 border-r border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+    <div class="p-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
+      <button onclick="startNewChat()"
+        class="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-2 rounded-xl transition shadow-md shadow-indigo-500/20">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        <span>New Chat</span>
+      </button>
+      <button onclick="toggleSidebar(false)" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
     </div>
 
-    <div class="flex items-center gap-2 flex-wrap">
-      <button onclick="showManagedModal()" title="View active Terraform state resources"
-        class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs transition">
-        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span class="text-slate-300">Managed:</span>
-        <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
-      </button>
+    <div class="px-3.5 pt-3 pb-1.5 flex items-center justify-between">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Saved Sessions</span>
+      <button onclick="loadSessions()" title="Refresh sessions" class="text-[11px] text-slate-400 hover:text-indigo-300 transition">Refresh</button>
+    </div>
 
-      <button id="destroyAllBtn" onclick="handleDestroy()"
-        class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-3 py-1.5 rounded-xl transition disabled:opacity-40">
-        Destroy All
-      </button>
+    <div id="sessionList" class="flex-1 overflow-y-auto px-2.5 py-1 space-y-1">
+      <div class="text-xs text-slate-500 px-2 py-3">Loading sessions...</div>
+    </div>
 
-      <div id="pinUnlockedBadge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5 text-xs text-emerald-300">
-        <span>Admin Unlocked</span>
-        <button onclick="lockAdmin()" class="text-slate-400 hover:text-white underline text-[11px]">Lock</button>
+    <div class="p-3 border-t border-slate-800 bg-slate-950/40 text-[11px] text-slate-400 space-y-1">
+      <div class="flex items-center justify-between">
+        <span>PR Target</span>
+        <span id="prRepoBadge" class="font-mono text-indigo-300 truncate max-w-[155px]">loading...</span>
+      </div>
+      <div class="flex items-center justify-between">
+        <span>Session Store</span>
+        <span class="text-emerald-400">Firestore (Shared)</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Header -->
+    <header class="border-b border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleSidebar(true)" class="lg:hidden p-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-white">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-sm shadow-lg shadow-indigo-500/20">TF</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-semibold text-sm sm:text-base text-white">GCP Infra Agent</h1>
+            <span class="hidden sm:inline-block text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">HITL Terraform</span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Project: <span id="projectId" class="text-indigo-400 font-mono">loading...</span>
+            · <span id="regionName" class="font-mono">us-central1</span>
+          </p>
+        </div>
       </div>
 
-      <form id="pinForm" onsubmit="verifyAndUnlock(event)" class="flex items-center gap-1.5">
-        <input id="adminPinInput" type="password" placeholder="Admin PIN"
-          class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs w-28 focus:outline-none focus:border-indigo-500 transition" />
-        <button type="submit" id="pinBtn"
-          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition">
-          Unlock
+      <div class="flex items-center gap-2 flex-wrap">
+        <button onclick="showManagedModal()" title="View active Terraform state resources"
+          class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs transition">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span class="text-slate-300">Managed:</span>
+          <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
+        </button>
+
+        <button id="destroyAllBtn" onclick="handleDestroy()"
+          class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-3 py-1.5 rounded-xl transition disabled:opacity-40">
+          Destroy All
+        </button>
+
+        <div id="pinUnlockedBadge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5 text-xs text-emerald-300">
+          <span>Admin Unlocked</span>
+          <button onclick="lockAdmin()" class="text-slate-400 hover:text-white underline text-[11px]">Lock</button>
+        </div>
+
+        <form id="pinForm" onsubmit="verifyAndUnlock(event)" class="flex items-center gap-1.5">
+          <input id="adminPinInput" type="password" placeholder="Admin PIN"
+            class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs w-28 focus:outline-none focus:border-indigo-500 transition" />
+          <button type="submit" id="pinBtn"
+            class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition">
+            Unlock
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <!-- Chat Area -->
+    <main id="chatBox" class="flex-1 overflow-y-auto px-4 sm:px-6 py-6 max-w-4xl w-full mx-auto space-y-5"></main>
+
+    <!-- Input Bar -->
+    <footer class="border-t border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3">
+      <form id="chatForm" onsubmit="handleSubmit(event)" class="max-w-4xl mx-auto flex gap-2">
+        <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
+        <button id="sendBtn" type="submit"
+          class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-5 py-2.5 rounded-xl transition">
+          Send
         </button>
       </form>
-    </div>
-  </header>
+    </footer>
+  </div>
 
-  <!-- Chat Area -->
-  <main id="chatBox" class="flex-1 overflow-y-auto px-4 py-6 max-w-4xl w-full mx-auto space-y-5">
+<script>
+  const chatBox = document.getElementById("chatBox");
+  const msgInput = document.getElementById("msgInput");
+  const sendBtn = document.getElementById("sendBtn");
+  let history = [];
+  let currentSessionId = null;
+  let latestFiles = null;
+  const cardMeta = {};
+  let managedResources = [];
+  let sessionsCache = [];
+  let adminPin = sessionStorage.getItem("adminPin") || "";
+  let isAdminUnlocked = false;
+  let tfBusy = false;
+
+  const WELCOME_HTML = `
     <div class="bg-gradient-to-br from-slate-900 to-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
       <div>
         <h2 class="text-base font-semibold text-white">Build Safe, Free-Tier GCP Infrastructure with Natural Language</h2>
@@ -104,48 +175,36 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <button onclick="sendPrompt('Create a private GCS bucket with 30-day lifecycle auto-delete and uniform bucket-level access')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
           Private GCS bucket (30d auto-delete)
         </button>
         <button onclick="sendPrompt('Create a Pub/Sub topic with a pull subscription and a dedicated service account')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
           Pub/Sub topic + subscription + SA
         </button>
         <button onclick="sendPrompt('Create a minimal Cloud Run v2 hello-world service that scales to zero')"
-          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition text-left">
           Cloud Run v2 service (scale to 0)
         </button>
         <button onclick="sendPrompt('Create a GKE Kubernetes cluster with 3 nodes')"
-          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3.5 py-1.5 transition">
+          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3.5 py-1.5 transition text-left">
           Test Guardrail: GKE Cluster (Blocked)
         </button>
       </div>
     </div>
-  </main>
+  `;
 
-  <!-- Input Bar -->
-  <footer class="border-t border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 py-3">
-    <form id="chatForm" onsubmit="handleSubmit(event)" class="max-w-4xl mx-auto flex gap-2">
-      <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
-        class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
-      <button id="sendBtn" type="submit"
-        class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-5 py-2.5 rounded-xl transition">
-        Send
-      </button>
-    </form>
-  </footer>
-
-<script>
-  const chatBox = document.getElementById("chatBox");
-  const msgInput = document.getElementById("msgInput");
-  const sendBtn = document.getElementById("sendBtn");
-  let history = [];
-  let latestFiles = null;
-  const cardMeta = {};
-  let managedResources = [];
-  let adminPin = sessionStorage.getItem("adminPin") || "";
-  let isAdminUnlocked = false;
-  let tfBusy = false;
+  function toggleSidebar(open) {
+    const sb = document.getElementById("sidebar");
+    const bd = document.getElementById("sidebarBackdrop");
+    if (open) {
+      sb.classList.remove("-translate-x-full");
+      bd.classList.remove("hidden");
+    } else {
+      sb.classList.add("-translate-x-full");
+      bd.classList.add("hidden");
+    }
+  }
 
   function showToast(msg, type = "info") {
     const colors = {
@@ -250,6 +309,7 @@
     const badge = document.getElementById("pinUnlockedBadge");
     badge.classList.toggle("hidden", !unlocked);
     badge.classList.toggle("flex", unlocked);
+    renderSessionList();
   }
 
   async function verifyPinSilently(pin) {
@@ -293,11 +353,113 @@
     showToast("Admin mode locked.", "info");
   }
 
+  function formatRelTime(iso) {
+    if (!iso) return "";
+    const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+    if (diff < 60) return "just now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  }
+
+  async function loadSessions() {
+    try {
+      const data = await fetch("/api/sessions").then(r => r.json());
+      sessionsCache = data.sessions || [];
+      renderSessionList();
+    } catch (e) { console.error(e); }
+  }
+
+  function renderSessionList() {
+    const list = document.getElementById("sessionList");
+    if (!sessionsCache.length) {
+      list.innerHTML = `<div class="text-xs text-slate-500 px-2.5 py-4 text-center">No saved sessions yet. Start a chat!</div>`;
+      return;
+    }
+    list.innerHTML = sessionsCache.map(s => {
+      const active = s.id === currentSessionId;
+      const cls = active
+        ? "bg-indigo-600/20 border-indigo-500/40 text-white"
+        : "hover:bg-slate-800/70 border-transparent text-slate-300";
+      const delBtn = isAdminUnlocked
+        ? `<button onclick="event.stopPropagation(); deleteSession('${s.id}')" title="Delete session" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-400 p-1 rounded transition">✕</button>`
+        : "";
+      return `
+        <div onclick="openSession('${s.id}')" class="group cursor-pointer border ${cls} rounded-xl px-3 py-2 transition flex items-start justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-medium truncate">${escapeHtml(s.title)}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${formatRelTime(s.updated_at)} · ${Math.ceil((s.message_count || 0) / 2)} turns</div>
+          </div>
+          ${delBtn}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function startNewChat() {
+    currentSessionId = null;
+    history = [];
+    latestFiles = null;
+    chatBox.innerHTML = WELCOME_HTML;
+    renderSessionList();
+    toggleSidebar(false);
+    msgInput.focus();
+  }
+
+  async function openSession(sessionId) {
+    try {
+      const sess = await fetch(`/api/sessions/${sessionId}`).then(r => {
+        if (!r.ok) throw new Error("Failed to load session");
+        return r.json();
+      });
+      currentSessionId = sess.id;
+      history = [];
+      latestFiles = null;
+      chatBox.innerHTML = "";
+
+      for (const msg of (sess.messages || [])) {
+        if (msg.role === "user") {
+          appendUserBubble(msg.text || "");
+          history.push({ role: "user", text: msg.text || "" });
+        } else {
+          appendAgentCard(msg);
+          history.push({ role: "model", text: msg.explanation || "" });
+        }
+      }
+      renderSessionList();
+      toggleSidebar(false);
+    } catch (e) {
+      showToast(e.message, "error");
+    }
+  }
+
+  async function deleteSession(sessionId) {
+    if (!ensureAdmin()) return;
+    const ok = await showModal({
+      title: "Delete Saved Session?",
+      body: "This will permanently remove this chat session from Firestore.",
+      confirmText: "Delete",
+      danger: true
+    });
+    if (!ok) return;
+
+    const res = await fetch(`/api/sessions/${sessionId}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Pin": adminPin }
+    });
+    if (!res.ok) return showToast("Failed to delete session.", "error");
+    if (currentSessionId === sessionId) startNewChat();
+    await loadSessions();
+    showToast("Session deleted.", "success");
+  }
+
   async function loadConfigAndState() {
+    chatBox.innerHTML = WELCOME_HTML;
     try {
       const cfg = await fetch("/api/config").then(r => r.json());
       document.getElementById("projectId").textContent = cfg.project_id;
       document.getElementById("regionName").textContent = cfg.region;
+      document.getElementById("prRepoBadge").textContent = cfg.github_repo || "N/A";
 
       const st = await fetch("/api/state").then(r => r.json());
       updateStateCount(st.resources || []);
@@ -307,6 +469,7 @@
         if (ok) updateAdminUI(true);
         else { adminPin = ""; sessionStorage.removeItem("adminPin"); }
       }
+      await loadSessions();
     } catch (e) { console.error(e); }
   }
 
@@ -400,7 +563,7 @@
 
     if (data.files && Object.keys(data.files).length > 0) {
       latestFiles = data.files;
-      const cardId = "card-" + Date.now();
+      const cardId = "card-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       cardMeta[cardId] = {
         files: data.files,
         resources: (data.guardrail && data.guardrail.resources_found) || [],
@@ -475,13 +638,14 @@
 
   async function runPlan(cardId, btn) {
     if (!ensureAdmin() || tfBusy) return;
+    const files = (cardMeta[cardId] && cardMeta[cardId].files) || latestFiles;
     setTfBusy(true, btn, "Planning...");
     showActionOutput(cardId, "Running terraform plan...", "Initializing remote state and computing diff...");
     try {
       const res = await fetch("/api/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
-        body: JSON.stringify({ files: latestFiles })
+        body: JSON.stringify({ files })
       });
       const data = await res.json();
       if (!res.ok) showActionOutput(cardId, "Plan Error", data.detail || "Unauthorized", true);
@@ -613,15 +777,17 @@
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, history })
+        body: JSON.stringify({ message: text, history, session_id: currentSessionId })
       });
       const data = await res.json();
       thinking.remove();
       if (!res.ok) throw new Error(data.detail || "Request failed");
 
+      if (data.session_id) currentSessionId = data.session_id;
       history.push({ role: "user", text });
       history.push({ role: "model", text: data.explanation });
       appendAgentCard(data);
+      loadSessions();
     } catch (err) {
       thinking.remove();
       appendAgentCard({ explanation: `**Error:** ${err.message}` });

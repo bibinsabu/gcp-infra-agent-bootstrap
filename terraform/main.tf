@@ -23,6 +23,7 @@ locals {
     "cloudscheduler.googleapis.com",
     "cloudbuild.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    "firestore.googleapis.com",
   ]
   image_url = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.agent_repo.repository_id}/gcp-infra-agent:${var.image_tag}"
 }
@@ -38,6 +39,15 @@ resource "google_artifact_registry_repository" "agent_repo" {
   repository_id = "gcp-infra-agent"
   format        = "DOCKER"
   description   = "Container repository for GCP Infra Agent"
+
+  depends_on = [google_project_service.enabled_apis]
+}
+
+resource "google_firestore_database" "sessions_db" {
+  name                    = "(default)"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  delete_protection_state = "DELETE_PROTECTION_DISABLED"
 
   depends_on = [google_project_service.enabled_apis]
 }

@@ -14,6 +14,7 @@ locals {
     "roles/iam.serviceAccountAdmin",
     "roles/cloudscheduler.admin",
     "roles/secretmanager.secretAccessor",
+    "roles/datastore.user",
     "roles/viewer",
   ]
 }

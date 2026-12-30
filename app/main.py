@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import agent
 import github_client
 import guardrail
+import session_store
 import tf_runner
 
 app = FastAPI(title="GCP Infra Agent", version="1.0.0")
@@ -22,6 +23,7 @@ INDEX_HTML = Path(__file__).parent / "templates" / "index.html"
 class ChatRequest(BaseModel):
     message: str
     history: list[dict] = []
+    session_id: str | None = None
 
 
 class FilesRequest(BaseModel):
@@ -77,6 +79,28 @@ async def get_state():
     return {"resources": tf_runner.list_state()}
 
 
+@app.get("/api/sessions")
+async def list_sessions():
+    return {"sessions": session_store.list_sessions()}
+
+
+@app.get("/api/sessions/{session_id}")
+async def get_session(session_id: str):
+    sess = session_store.get_session(session_id)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return sess
+
+
+@app.delete("/api/sessions/{session_id}")
+async def delete_session(session_id: str, x_admin_pin: str | None = Header(default=None)):
+    _require_admin(x_admin_pin)
+    deleted = session_store.delete_session(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return {"deleted": True, "session_id": session_id}
+
+
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     if not req.message.strip():
@@ -97,13 +121,17 @@ async def chat(req: ChatRequest):
         validation_res = tf_runner.format_and_validate(files)
         files = validation_res.get("formatted_files", files)
 
-    return {
+    payload = {
         "explanation": result.get("explanation", ""),
         "estimated_cost": result.get("estimated_cost", ""),
         "files": files,
         "guardrail": guardrail_res,
         "validation": validation_res,
     }
+    sid, title = session_store.append_turn(req.session_id, req.message, payload)
+    payload["session_id"] = sid
+    payload["session_title"] = title
+    return payload
 
 
 @app.post("/api/plan")
