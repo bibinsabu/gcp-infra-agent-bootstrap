@@ -237,6 +237,7 @@
   let managedResources = [];
   let allManagedState = { total_count: 0, sessions: [] };
   let sessionsCache = [];
+  let sessionsLoaded = false;
   let adminPin = sessionStorage.getItem("adminPin") || "";
   let isAdminUnlocked = false;
   let tfBusy = false;
@@ -473,12 +474,17 @@
     try {
       const data = await fetch("/api/sessions").then(r => r.json());
       sessionsCache = data.sessions || [];
+      sessionsLoaded = true;
       renderSessionList();
     } catch (e) { console.error(e); }
   }
 
   function renderSessionList() {
     const list = document.getElementById("sessionList");
+    if (!sessionsLoaded) {
+      list.innerHTML = `<div class="text-xs text-slate-500 px-2.5 py-4 text-center">Loading sessions...</div>`;
+      return;
+    }
     if (!sessionsCache.length) {
       list.innerHTML = `<div class="text-xs text-slate-500 px-2.5 py-4 text-center">No saved sessions yet.</div>`;
       return;
