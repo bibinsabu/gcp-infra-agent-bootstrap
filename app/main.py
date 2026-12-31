@@ -139,10 +139,30 @@ async def chat(req: ChatRequest):
     validation_res = None
 
     if files:
-        guardrail_obj = guardrail.check_files(files)
+        guardrail_obj = guardrail.check_files(files, enforce_allowlist=False)
         guardrail_res = guardrail_obj.to_dict()
         validation_res = tf_runner.format_and_validate(files)
         files = validation_res.get("formatted_files", files)
+
+        # Auto-heal once if terraform validate fails
+        if not validation_res.get("valid"):
+            fix_prompt = (
+                f"The Terraform HCL you just generated failed `terraform validate` with this error:\n"
+                f"{validation_res.get('output', '')}\n\n"
+                f"Fix the HCL and return the corrected complete files for the user's request: {req.message}"
+            )
+            try:
+                fixed = agent.generate_response(fix_prompt, req.history)
+                if fixed.get("files"):
+                    fixed_guardrail = guardrail.check_files(fixed["files"], enforce_allowlist=False)
+                    fixed_val = tf_runner.format_and_validate(fixed["files"])
+                    if fixed_val.get("valid"):
+                        result = fixed
+                        files = fixed_val.get("formatted_files", fixed["files"])
+                        guardrail_res = fixed_guardrail.to_dict()
+                        validation_res = fixed_val
+            except Exception:
+                pass
 
     payload = {
         "explanation": result.get("explanation", ""),

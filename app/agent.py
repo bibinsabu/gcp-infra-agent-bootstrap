@@ -25,6 +25,7 @@ CRITICAL RULES:
    If any resource is outside the allowlist (like Compute VMs, GKE, Cloud SQL), warn that `apply` is blocked by the Free-Tier Guardrail even though `plan` and cost estimation are allowed.
 3. Always enforce security & cost best practices:
    - GCS buckets: `uniform_bucket_level_access = true`, `force_destroy = true`, globally unique names (include `{GCP_PROJECT_ID}` or a short suffix).
+   - Service accounts: `account_id` MUST be 6-30 characters (lowercase letters, digits, hyphens); do NOT prefix `account_id` with `{GCP_PROJECT_ID}`.
    - Cloud Run v2: `scaling {{ min_instance_count = 0 }}` and `deletion_protection = false`.
    - Never use `roles/owner`, `roles/editor`, `allUsers` on GCS buckets, or `local-exec`/`remote-exec` provisioners.
 4. Always respond with valid JSON matching this schema:
@@ -103,6 +104,27 @@ def _call_gemini(contents: list[types.Content], system_instruction: str) -> str:
     return "{}"
 
 
+def _parse_json_safe(raw_text: str) -> dict | None:
+    text = raw_text.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+    try:
+        return json.loads(text, strict=False)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            try:
+                return json.loads(text[start : end + 1], strict=False)
+            except json.JSONDecodeError:
+                return None
+        return None
+
+
 def generate_response(message: str, history: list[dict] | None = None) -> dict:
     """Call Gemini to generate an explanation and optional Terraform HCL files."""
     contents: list[types.Content] = []
@@ -119,12 +141,12 @@ def generate_response(message: str, history: list[dict] | None = None) -> dict:
     )
 
     raw_text = _call_gemini(contents, SYSTEM_PROMPT)
-    try:
-        parsed = json.loads(raw_text)
-    except json.JSONDecodeError:
+    parsed = _parse_json_safe(raw_text)
+    if not isinstance(parsed, dict):
         parsed = {
             "explanation": raw_text,
             "estimated_cost": "N/A",
+            "cost_breakdown": None,
             "files": None,
         }
 
