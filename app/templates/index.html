@@ -817,6 +817,44 @@
     sendPrompt(`Fix this terraform validate error in the HCL and return the corrected configuration:\n${meta.validation.output || ""}`);
   }
 
+  async function diagnoseAndShow(stage, errorOutput, files) {
+    const thinking = appendThinkingBubble();
+    thinking.querySelector("span").textContent = `Agent is diagnosing terraform ${stage} error`;
+    try {
+      const res = await fetch("/api/diagnose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage, error_output: errorOutput || "", files: files || null })
+      });
+      const diag = await res.json();
+      thinking.remove();
+
+      const card = document.createElement("div");
+      card.className = "bg-amber-950/20 border border-amber-500/40 rounded-2xl p-4 space-y-2.5 shadow-md";
+      const opts = (diag.options || []).map(o => `<li class="text-xs text-slate-200">• ${escapeHtml(o)}</li>`).join("");
+      const fixPromptEnc = encodeURIComponent(diag.recommended_fix_prompt || "");
+      card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-300">Auto-Diagnosis</span>
+          <span class="text-[10px] font-mono uppercase bg-rose-500/20 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full">terraform ${escapeHtml(stage)} failed</span>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-200">${escapeHtml(diag.summary || "")}</p>
+        <ul class="space-y-1 pl-1">${opts}</ul>
+        <div class="pt-2 border-t border-amber-500/20 flex items-center justify-between gap-2">
+          <span class="text-[11px] text-slate-400">Would you like me to apply the recommended fix?</span>
+          <button onclick="sendPrompt(decodeURIComponent('${fixPromptEnc}'))"
+            class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs px-3 py-1.5 rounded-xl transition">
+            Proceed with Fix →
+          </button>
+        </div>
+      `;
+      chatBox.appendChild(card);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    } catch {
+      thinking.remove();
+    }
+  }
+
   function ensureAdmin() {
     if (!isAdminUnlocked || !adminPin) {
       showToast("Unlock with your Admin PIN in the top bar first.", "error");
@@ -846,10 +884,12 @@
       if (!res.ok) {
         meta.planSuccess = false;
         meta.planOutput = data.detail || "Plan failed";
+        diagnoseAndShow("plan", meta.planOutput, meta.files);
       } else {
         meta.planSuccess = data.success;
         meta.planOutput = data.output;
         if (data.cost_breakdown) meta.planCostBreakdown = data.cost_breakdown;
+        if (!data.success) diagnoseAndShow("plan", data.output, meta.files);
       }
       selectWorkbench(activeCardId);
     } finally {
@@ -908,6 +948,7 @@
         } else {
           showToast(data.success ? "Terraform apply succeeded." : "Terraform apply failed.", data.success ? "success" : "error");
         }
+        if (!data.success) diagnoseAndShow("apply", meta.deployOutput, meta.files);
       }
       selectWorkbench(activeCardId);
     } finally {
@@ -1043,6 +1084,9 @@
       history.push({ role: "model", text: data.explanation });
       appendAgentCard(data);
       loadSessions();
+      if (data.validation && !data.validation.valid) {
+        diagnoseAndShow("validate", data.validation.output || "", data.files);
+      }
     } catch (err) {
       thinking.remove();
       appendAgentCard({ explanation: `**Error:** ${err.message}` });

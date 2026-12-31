@@ -176,3 +176,52 @@ def estimate_plan_costs(plan_summary: list[dict]) -> dict | None:
         }
     except Exception:
         return None
+
+
+DIAGNOSE_PROMPT = """You are a senior Google Cloud & Terraform troubleshooting agent.
+A Terraform `validate`, `plan`, or `apply` command failed. Analyze the error and the HCL files, then explain:
+1. What went wrong in plain English (1-2 sentences).
+2. 2-3 clear options to fix it.
+3. A single, specific instruction (`recommended_fix_prompt`) that can be sent back to the Infra Agent to generate the fixed HCL.
+
+Respond with valid JSON matching this exact schema:
+{
+  "summary": "Brief plain-English root cause explanation.",
+  "options": [
+    "Option 1: ...",
+    "Option 2: ..."
+  ],
+  "recommended_fix_prompt": "Exact instruction to fix the Terraform HCL..."
+}
+"""
+
+
+def diagnose_failure(
+    stage: str,
+    error_output: str,
+    files: dict[str, str] | None = None,
+) -> dict:
+    """Analyze a Terraform validate/plan/apply failure and suggest fix options."""
+    prompt = (
+        f"Stage: terraform {stage}\n\n"
+        f"Error Output:\n{error_output[:4000]}\n\n"
+        f"Terraform Files:\n{json.dumps(files or {}, indent=2)[:4000]}"
+    )
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+    try:
+        raw = _call_gemini(contents, DIAGNOSE_PROMPT)
+        parsed = _parse_json_safe(raw) or {}
+        return {
+            "summary": parsed.get("summary", "Terraform failed during execution."),
+            "options": parsed.get("options", ["Review the error output and adjust the HCL."]),
+            "recommended_fix_prompt": parsed.get(
+                "recommended_fix_prompt",
+                f"Fix the terraform {stage} error:\n{error_output[:1000]}",
+            ),
+        }
+    except Exception as exc:
+        return {
+            "summary": f"Could not auto-diagnose ({exc}).",
+            "options": ["Review the Terraform output in the Workbench and retry."],
+            "recommended_fix_prompt": f"Fix the terraform {stage} error:\n{error_output[:1000]}",
+        }

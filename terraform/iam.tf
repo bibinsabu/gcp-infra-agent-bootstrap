@@ -12,6 +12,7 @@ locals {
     "roles/pubsub.admin",
     "roles/run.admin",
     "roles/iam.serviceAccountAdmin",
+    "roles/resourcemanager.projectIamAdmin",
     "roles/cloudscheduler.admin",
     "roles/secretmanager.secretAccessor",
     "roles/datastore.user",

@@ -49,6 +49,12 @@ class DestroyRequest(BaseModel):
     session_id: str | None = None
 
 
+class DiagnoseRequest(BaseModel):
+    stage: str
+    error_output: str
+    files: dict[str, str] | None = None
+
+
 def _build_pr_summary(description: str, resources: list[str], files: dict[str, str]) -> str:
     resources_md = "\n".join(f"- `{r}`" for r in resources) or "- None"
     files_md = "\n".join(f"- `{f}`" for f in files.keys())
@@ -247,6 +253,11 @@ async def run_destroy(
     res = tf_runner.destroy(session_id=sid)
     res["resources"] = tf_runner.list_state(sid)
     return res
+
+
+@app.post("/api/diagnose")
+async def diagnose(req: DiagnoseRequest):
+    return agent.diagnose_failure(req.stage, req.error_output, req.files)
 
 
 @app.post("/api/pr")

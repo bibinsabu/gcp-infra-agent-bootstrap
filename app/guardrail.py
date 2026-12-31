@@ -13,8 +13,12 @@ ALLOWED_RESOURCES: set[str] = {
     "google_cloud_run_v2_service",
     "google_cloud_run_v2_service_iam_member",
     "google_service_account",
+    "google_project_iam_member",
     "google_secret_manager_secret",
     "google_cloud_scheduler_job",
+    "time_sleep",
+    "random_id",
+    "random_string",
 }
 
 FORBIDDEN_IAM_ROLES: set[str] = {
