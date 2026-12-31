@@ -105,7 +105,15 @@ async def get_config():
 
 @app.get("/api/state")
 async def get_state(session_id: str | None = None):
-    return {"resources": tf_runner.list_state(session_id)}
+    return {
+        "resources": tf_runner.list_state(session_id),
+        "all": tf_runner.list_all_states(),
+    }
+
+
+@app.get("/api/state/all")
+async def get_all_states():
+    return tf_runner.list_all_states()
 
 
 @app.get("/api/sessions")
@@ -224,6 +232,7 @@ async def run_apply(
 
     res = tf_runner.apply(session_id=sid)
     res["resources"] = tf_runner.list_state(sid)
+    res["all"] = tf_runner.list_all_states()
     res["pr"] = None
 
     if (
@@ -252,6 +261,20 @@ async def run_destroy(
     sid = req.session_id if req else None
     res = tf_runner.destroy(session_id=sid)
     res["resources"] = tf_runner.list_state(sid)
+    res["all"] = tf_runner.list_all_states()
+    return res
+
+
+@app.post("/api/destroy-all")
+async def run_destroy_all(
+    req: DestroyRequest | None = None,
+    x_admin_pin: str | None = Header(default=None),
+):
+    _require_admin(x_admin_pin)
+    sid = req.session_id if req else None
+    res = tf_runner.destroy_all_sessions()
+    res["resources"] = tf_runner.list_state(sid)
+    res["all"] = tf_runner.list_all_states()
     return res
 
 

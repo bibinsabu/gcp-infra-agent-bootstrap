@@ -259,3 +259,65 @@ def list_state(session_id: str | None = None) -> list[str]:
         if code != 0 or not out:
             return []
         return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def list_all_states() -> dict:
+    """Scan TF_STATE_BUCKET for all session state files and return resource counts."""
+    if not TF_STATE_BUCKET:
+        return {"total_count": 0, "sessions": []}
+    try:
+        from google.cloud import storage
+
+        client = storage.Client(project=GCP_PROJECT_ID)
+        prefix = f"{TF_STATE_PREFIX}/"
+        blobs = client.list_blobs(TF_STATE_BUCKET, prefix=prefix)
+        sessions: list[dict] = []
+        total = 0
+        for blob in blobs:
+            if not blob.name.endswith(".tfstate"):
+                continue
+            rel = blob.name[len(prefix) :]
+            parts = rel.split("/")
+            sid = parts[0] if len(parts) >= 2 else "default"
+            raw = blob.download_as_text(encoding="utf-8")
+            state = json.loads(raw)
+            res_list = []
+            for r in state.get("resources", []):
+                mode = r.get("mode", "managed")
+                rtype = r.get("type", "")
+                rname = r.get("name", "")
+                addr = f"{rtype}.{rname}" if mode == "managed" else f"data.{rtype}.{rname}"
+                if r.get("instances"):
+                    res_list.append(addr)
+            if res_list:
+                sessions.append({"session_id": sid, "resources": res_list})
+                total += len(res_list)
+        return {"total_count": total, "sessions": sessions}
+    except Exception:
+        return {"total_count": 0, "sessions": []}
+
+
+def destroy_all_sessions() -> dict:
+    """Run `terraform destroy` across every session that currently has managed resources."""
+    all_states = list_all_states()
+    targets = all_states.get("sessions", [])
+    if not targets:
+        return {"success": True, "output": "No active resources found across any session.", "destroyed_sessions": []}
+
+    logs: list[str] = []
+    destroyed: list[str] = []
+    all_ok = True
+    for item in targets:
+        sid = item["session_id"]
+        res = destroy(session_id=None if sid == "default" else sid)
+        logs.append(f"=== Session: {sid} ({len(item['resources'])} resources) ===\n{res.get('output', '')}")
+        if res.get("success"):
+            destroyed.append(sid)
+        else:
+            all_ok = False
+
+    return {
+        "success": all_ok,
+        "destroyed_sessions": destroyed,
+        "output": "\n\n".join(logs),
+    }

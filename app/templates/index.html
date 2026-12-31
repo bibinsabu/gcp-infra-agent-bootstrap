@@ -69,14 +69,15 @@
         Workbench
       </button>
 
-      <button onclick="showManagedModal()" title="View active Terraform state resources"
+      <button onclick="showManagedModal()" title="Shows the number of resources managed in the current chat session (click to view session &amp; global resources)"
         class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs transition">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
         <span class="text-slate-300 hidden sm:inline">Managed:</span>
         <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
+        <span id="totalStateBadge" class="hidden text-[10px] font-mono text-slate-400"></span>
       </button>
 
-      <button id="destroyAllBtn" onclick="handleDestroy()"
+      <button id="destroyAllBtn" onclick="handleDestroyAll()" title="Destroy all resources across every session (Admin)"
         class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-2.5 py-1.5 rounded-xl transition disabled:opacity-40">
         Destroy All
       </button>
@@ -233,6 +234,7 @@
   const cardMeta = {};
   let activeCardId = null;
   let managedResources = [];
+  let allManagedState = { total_count: 0, sessions: [] };
   let sessionsCache = [];
   let adminPin = sessionStorage.getItem("adminPin") || "";
   let isAdminUnlocked = false;
@@ -356,10 +358,17 @@
   }
 
   function showManagedModal() {
+    const items = [...managedResources.map(r => `[Current Session] ${r}`)];
+    for (const s of (allManagedState.sessions || [])) {
+      if (s.session_id === currentSessionId) continue;
+      for (const r of (s.resources || [])) {
+        items.push(`[Session ${s.session_id}] ${r}`);
+      }
+    }
     showModal({
-      title: `Active Managed Resources (${managedResources.length})`,
-      body: "Resources currently tracked in remote GCS Terraform state:",
-      listItems: managedResources,
+      title: `Managed Resources — Session: ${managedResources.length} · All: ${allManagedState.total_count || 0}`,
+      body: "The header count shows resources in the current chat session. Below are all active resources tracked in remote GCS Terraform state:",
+      listItems: items,
       confirmText: "Close",
       infoOnly: true
     });
@@ -489,7 +498,7 @@
     try {
       const q = currentSessionId ? `?session_id=${encodeURIComponent(currentSessionId)}` : "";
       const st = await fetch(`/api/state${q}`).then(r => r.json());
-      updateStateCount(st.resources || []);
+      updateStateCount(st.resources || [], st.all);
     } catch (e) { console.error(e); }
   }
 
@@ -499,7 +508,7 @@
     chatBox.innerHTML = WELCOME_HTML;
     clearWorkbench();
     renderSessionList();
-    updateStateCount([]);
+    updateStateCount([], allManagedState);
     toggleSidebar(false);
     msgInput.focus();
   }
@@ -560,8 +569,8 @@
       document.getElementById("regionName").textContent = cfg.region;
       document.getElementById("prRepoBadge").textContent = cfg.github_repo || "N/A";
 
-      const st = await fetch("/api/state").then(r => r.json());
-      updateStateCount(st.resources || []);
+      const st = await fetch(`/api/state${currentSessionId ? `?session_id=${encodeURIComponent(currentSessionId)}` : ""}`).then(r => r.json());
+      updateStateCount(st.resources || [], st.all);
 
       if (adminPin) {
         const ok = await verifyPinSilently(adminPin);
@@ -572,10 +581,19 @@
     } catch (e) { console.error(e); }
   }
 
-  function updateStateCount(resources) {
+  function updateStateCount(resources, allState = null) {
     managedResources = resources;
+    if (allState) allManagedState = allState;
+    const total = allManagedState.total_count || 0;
     document.getElementById("stateCount").textContent = resources.length;
-    document.getElementById("destroyAllBtn").classList.toggle("hidden", resources.length === 0);
+    const totalBadge = document.getElementById("totalStateBadge");
+    if (total > resources.length) {
+      totalBadge.textContent = `(${total} total)`;
+      totalBadge.classList.remove("hidden");
+    } else {
+      totalBadge.classList.add("hidden");
+    }
+    document.getElementById("destroyAllBtn").classList.toggle("hidden", total === 0 && resources.length === 0);
   }
 
   function sendPrompt(text) {
@@ -938,7 +956,7 @@
         meta.deployOutput = data.detail || "Unauthorized";
         showToast("Apply failed.", "error");
       } else {
-        updateStateCount(data.resources || []);
+        updateStateCount(data.resources || [], data.all);
         meta.deploySuccess = data.success;
         meta.deployTitle = data.success ? "Apply Succeeded" : "Apply Failed";
         meta.deployOutput = data.output || "";
@@ -951,6 +969,45 @@
         if (!data.success) diagnoseAndShow("apply", meta.deployOutput, meta.files);
       }
       selectWorkbench(activeCardId);
+    } finally {
+      setTfBusy(false, btn);
+    }
+  }
+
+  async function handleDestroyAll() {
+    if (!ensureAdmin() || tfBusy) return;
+    const total = allManagedState.total_count || 0;
+    const sessCount = (allManagedState.sessions || []).length;
+    const ok = await showModal({
+      title: "Destroy ALL Resources Across Every Session?",
+      body: `This will run \`terraform destroy\` across all ${sessCount} active session(s) (${total} total resources) in remote GCS state.`,
+      confirmText: "Yes, Destroy Everything",
+      danger: true
+    });
+    if (!ok) return;
+
+    const btn = document.getElementById("destroyAllBtn");
+    setTfBusy(true, btn, "Destroying...");
+    try {
+      const res = await fetch("/api/destroy-all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+        body: JSON.stringify({ session_id: currentSessionId })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || "Destroy All failed.", "error");
+      } else {
+        updateStateCount(data.resources || [], data.all);
+        if (activeCardId) {
+          setWbTab("logs");
+          cardMeta[activeCardId].deploySuccess = data.success;
+          cardMeta[activeCardId].deployTitle = data.success ? "Global Destroy Succeeded" : "Global Destroy Failed";
+          cardMeta[activeCardId].deployOutput = data.output || "";
+          selectWorkbench(activeCardId);
+        }
+        showToast(data.success ? "Destroyed all resources across all sessions." : "Some sessions failed to destroy.", data.success ? "success" : "error");
+      }
     } finally {
       setTfBusy(false, btn);
     }
@@ -992,7 +1049,7 @@
         }
         showToast(data.detail || "Destroy failed.", "error");
       } else {
-        updateStateCount(data.resources || []);
+        updateStateCount(data.resources || [], data.all);
         if (activeCardId) {
           cardMeta[activeCardId].deploySuccess = data.success;
           cardMeta[activeCardId].deployTitle = data.success ? "Destroy Succeeded" : "Destroy Failed";
