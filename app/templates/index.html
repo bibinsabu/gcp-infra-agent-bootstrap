@@ -73,7 +73,7 @@
         class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs transition">
         <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
         <span class="text-slate-300 hidden sm:inline">Managed:</span>
-        <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
+        <span id="stateCount" class="font-mono font-semibold text-emerald-400">...</span>
         <span id="totalStateBadge" class="hidden text-[10px] font-mono text-slate-400"></span>
       </button>
 
@@ -580,20 +580,22 @@
   async function loadConfigAndState() {
     chatBox.innerHTML = WELCOME_HTML;
     try {
-      const cfg = await fetch("/api/config").then(r => r.json());
+      const stateUrl = `/api/state${currentSessionId ? `?session_id=${encodeURIComponent(currentSessionId)}` : ""}`;
+      const [cfg, st] = await Promise.all([
+        fetch("/api/config").then(r => r.json()),
+        fetch(stateUrl).then(r => r.json()),
+        loadSessions(),
+        adminPin
+          ? verifyPinSilently(adminPin).then(ok => {
+              if (ok) updateAdminUI(true);
+              else { adminPin = ""; sessionStorage.removeItem("adminPin"); }
+            })
+          : Promise.resolve(),
+      ]);
       document.getElementById("projectId").textContent = cfg.project_id;
       document.getElementById("regionName").textContent = cfg.region;
       document.getElementById("prRepoBadge").textContent = cfg.github_repo || "N/A";
-
-      const st = await fetch(`/api/state${currentSessionId ? `?session_id=${encodeURIComponent(currentSessionId)}` : ""}`).then(r => r.json());
       updateStateCount(st.resources || [], st.all);
-
-      if (adminPin) {
-        const ok = await verifyPinSilently(adminPin);
-        if (ok) updateAdminUI(true);
-        else { adminPin = ""; sessionStorage.removeItem("adminPin"); }
-      }
-      await loadSessions();
     } catch (e) { console.error(e); }
   }
 

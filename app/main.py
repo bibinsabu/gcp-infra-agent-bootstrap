@@ -106,7 +106,7 @@ async def get_config():
 @app.get("/api/state")
 async def get_state(session_id: str | None = None):
     return {
-        "resources": tf_runner.list_state(session_id),
+        "resources": tf_runner.list_state(session_id) if session_id else [],
         "all": tf_runner.list_all_states(),
     }
 
