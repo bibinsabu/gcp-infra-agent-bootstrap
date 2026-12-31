@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
+    html { color-scheme: dark; }
     pre { background: #090d16; padding: 0.9rem; border-radius: 0.65rem; overflow-x: auto; font-size: 0.78rem; border: 1px solid #1e293b; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .prose p { margin-bottom: 0.5rem; }
@@ -703,7 +704,7 @@
     );
     const valFailed = meta.validation && !meta.validation.valid;
     document.getElementById("wbPlanBox").innerHTML = meta.planOutput
-      ? `<div class="border ${meta.planSuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.planSuccess ? "text-sky-300" : "text-rose-300"}">${meta.planSuccess ? "Terraform Plan Output" : "Plan Failed"}</div><pre class="text-slate-300 max-h-80 overflow-y-auto">${escapeHtml(meta.planOutput)}</pre></div>`
+      ? `<div class="border ${meta.planSuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.planSuccess ? "text-sky-300" : "text-rose-300"}">${meta.planSuccess ? "Terraform Plan Output" : "Plan Failed"}</div><pre class="text-slate-300">${escapeHtml(meta.planOutput)}</pre></div>`
       : valFailed
         ? `<div class="border border-rose-500/40 bg-rose-950/25 rounded-xl p-4 text-xs text-rose-200 flex items-center justify-between gap-3"><span><strong class="text-rose-300">Plan disabled:</strong> <code>terraform validate</code> failed. Check <strong>Code (.tf)</strong> or click Auto-Fix.</span><button onclick="autoFixValidation('${cardId}')" class="shrink-0 bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">Auto-Fix with AI</button></div>`
         : `<div class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">Click <span class="text-sky-300 font-medium">1. Run Plan</span> below to run a live <code>terraform plan</code> against GCP.</div>`;
@@ -726,7 +727,7 @@
       `;
     }
     const deployLog = meta.deployOutput
-      ? `<div class="border ${meta.deploySuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.deploySuccess ? "text-emerald-300" : "text-rose-300"}">${escapeHtml(meta.deployTitle || "Output")}</div><pre class="text-slate-300 max-h-80 overflow-y-auto">${escapeHtml(meta.deployOutput)}</pre></div>`
+      ? `<div class="border ${meta.deploySuccess ? "border-slate-700 bg-slate-950" : "border-rose-500/40 bg-rose-950/30"} rounded-xl p-3 space-y-1.5"><div class="font-semibold ${meta.deploySuccess ? "text-emerald-300" : "text-rose-300"}">${escapeHtml(meta.deployTitle || "Output")}</div><pre class="text-slate-300">${escapeHtml(meta.deployOutput)}</pre></div>`
       : (!prBanner ? `<div class="text-xs text-slate-400 border border-slate-800 bg-slate-950/50 rounded-xl p-4">Unlock with Admin PIN to run <span class="text-emerald-300 font-medium">2. Apply</span>, <span class="text-violet-300 font-medium">Open GitHub PR</span>, or <span class="text-rose-300 font-medium">Destroy</span>.</div>` : "");
     document.getElementById("wbDeployBox").innerHTML = prBanner + deployLog;
 
