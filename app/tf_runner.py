@@ -297,8 +297,12 @@ def list_all_states() -> dict:
                 rtype = r.get("type", "")
                 rname = r.get("name", "")
                 addr = f"{rtype}.{rname}" if mode == "managed" else f"data.{rtype}.{rname}"
-                if r.get("instances"):
-                    res_list.append(addr)
+                for inst in r.get("instances", []):
+                    idx = inst.get("index_key")
+                    if idx is not None:
+                        res_list.append(f"{addr}[{json.dumps(idx)}]")
+                    else:
+                        res_list.append(addr)
             if res_list:
                 sessions.append({"session_id": sid, "resources": res_list})
                 total += len(res_list)

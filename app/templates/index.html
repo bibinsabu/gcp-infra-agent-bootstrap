@@ -304,7 +304,7 @@
     setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3500);
   }
 
-  function showModal({ title, body, confirmText = "Confirm", danger = false, inputDefault = null, listItems = null, infoOnly = false }) {
+  function showModal({ title, body, confirmText = "Confirm", danger = false, inputDefault = null, listHtml = null, infoOnly = false }) {
     return new Promise((resolve) => {
       const backdrop = document.getElementById("modalBackdrop");
       const titleEl = document.getElementById("modalTitle");
@@ -333,11 +333,9 @@
         inputWrap.classList.add("hidden");
       }
 
-      if (listItems !== null) {
+      if (listHtml !== null) {
         listWrap.classList.remove("hidden");
-        listWrap.innerHTML = listItems.length
-          ? listItems.map(r => `<div>• ${escapeHtml(r)}</div>`).join("")
-          : `<div class="text-slate-500">No managed resources in Terraform state.</div>`;
+        listWrap.innerHTML = listHtml;
       } else {
         listWrap.classList.add("hidden");
       }
@@ -358,17 +356,34 @@
   }
 
   function showManagedModal() {
-    const items = [...managedResources.map(r => `[Current Session] ${r}`)];
-    for (const s of (allManagedState.sessions || [])) {
-      if (s.session_id === currentSessionId) continue;
-      for (const r of (s.resources || [])) {
-        items.push(`[Session ${s.session_id}] ${r}`);
-      }
+    const sections = [];
+    if (managedResources.length) {
+      sections.push(`
+        <div class="space-y-1">
+          <div class="text-[11px] font-sans font-semibold uppercase tracking-wider text-emerald-400">Current Session (${managedResources.length})</div>
+          ${managedResources.map(r => `<div class="pl-2 text-slate-200">• ${escapeHtml(r)}</div>`).join("")}
+        </div>
+      `);
     }
+    for (const s of (allManagedState.sessions || [])) {
+      if (s.session_id === currentSessionId || !(s.resources || []).length) continue;
+      const match = sessionsCache.find(x => x.id === s.session_id);
+      const label = match ? `${match.title} (${s.resources.length})` : `Session ${s.session_id} (${s.resources.length})`;
+      sections.push(`
+        <div class="space-y-1 pt-2 border-t border-slate-800">
+          <div class="text-[11px] font-sans font-semibold uppercase tracking-wider text-indigo-300 truncate">${escapeHtml(label)}</div>
+          ${s.resources.map(r => `<div class="pl-2 text-slate-300">• ${escapeHtml(r)}</div>`).join("")}
+        </div>
+      `);
+    }
+    const listHtml = sections.length
+      ? `<div class="space-y-2.5">${sections.join("")}</div>`
+      : `<div class="text-slate-500">No managed resources in Terraform state.</div>`;
+
     showModal({
       title: `Managed Resources — Session: ${managedResources.length} · All: ${allManagedState.total_count || 0}`,
-      body: "The header count shows resources in the current chat session. Below are all active resources tracked in remote GCS Terraform state:",
-      listItems: items,
+      body: "The header count shows resources in the current chat session.",
+      listHtml,
       confirmText: "Close",
       infoOnly: true
     });
