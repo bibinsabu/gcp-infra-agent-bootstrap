@@ -550,6 +550,8 @@
         if (msg.role === "user") {
           appendUserBubble(msg.text || "");
           history.push({ role: "user", text: msg.text || "" });
+        } else if (msg.role === "event") {
+          appendEventCard(msg);
         } else {
           appendAgentCard(msg);
           history.push({ role: "model", text: msg.explanation || "" });
@@ -623,6 +625,35 @@
   function sendPrompt(text) {
     msgInput.value = text;
     handleSubmit(new Event("submit"));
+  }
+
+  function appendEventCard(evt) {
+    const action = (evt.action || "action").toUpperCase();
+    const ok = evt.success !== false;
+    const badgeCls = !ok
+      ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+      : action === "PLAN"
+        ? "bg-sky-500/20 text-sky-300 border-sky-500/30"
+        : action === "DESTROY"
+          ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+          : action === "PR"
+            ? "bg-violet-500/20 text-violet-300 border-violet-500/30"
+            : "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+    const prHtml = (evt.pr && evt.pr.success)
+      ? `<div class="mt-1.5 text-[11px]"><a href="${escapeHtml(evt.pr.pr_url)}" target="_blank" rel="noopener noreferrer" class="text-violet-300 hover:text-violet-200 underline font-mono">PR #${escapeHtml(evt.pr.pr_number)}: ${escapeHtml(evt.pr.pr_url)}</a></div>`
+      : "";
+    const card = document.createElement("div");
+    card.className = "bg-slate-900/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs space-y-1";
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-mono font-semibold text-[11px] px-2 py-0.5 rounded-full border ${badgeCls}">TERRAFORM ${escapeHtml(action)}</span>
+        <span class="text-[11px] ${ok ? "text-emerald-400" : "text-rose-400"}">${ok ? "Succeeded" : "Failed"}</span>
+      </div>
+      <div class="text-slate-200 font-mono text-[11px]">${escapeHtml(evt.summary || "")}</div>
+      ${prHtml}
+    `;
+    chatBox.appendChild(card);
+    chatBox.scrollTop = chatBox.scrollHeight;
   }
 
   function appendUserBubble(text) {
@@ -935,6 +966,7 @@
         meta.planSuccess = data.success;
         meta.planOutput = data.output;
         if (data.cost_breakdown) meta.planCostBreakdown = data.cost_breakdown;
+        appendEventCard({ action: "plan", success: data.success, summary: data.summary || (data.success ? "Terraform plan succeeded." : "Terraform plan failed.") });
         if (!data.success) diagnoseAndShow("plan", data.output, meta.files);
       }
       selectWorkbench(activeCardId);
@@ -994,6 +1026,7 @@
         } else {
           showToast(data.success ? "Terraform apply succeeded." : "Terraform apply failed.", data.success ? "success" : "error");
         }
+        appendEventCard({ action: "apply", success: data.success, summary: data.summary || (data.success ? "Terraform apply succeeded." : "Terraform apply failed."), pr: data.pr });
         if (!data.success) diagnoseAndShow("apply", meta.deployOutput, meta.files);
       }
       selectWorkbench(activeCardId);
@@ -1035,6 +1068,7 @@
           selectWorkbench(activeCardId);
         }
         showToast(data.success ? "Destroyed all resources across all sessions." : "Some sessions failed to destroy.", data.success ? "success" : "error");
+        appendEventCard({ action: "destroy", success: data.success, summary: data.success ? `Destroyed all resources across ${(data.destroyed_sessions || []).length} session(s).` : "Global destroy completed with errors." });
       }
     } finally {
       setTfBusy(false, btn);
@@ -1086,6 +1120,7 @@
           selectWorkbench(activeCardId);
         }
         showToast(data.success ? "All managed resources destroyed." : "Destroy failed.", data.success ? "success" : "error");
+        appendEventCard({ action: "destroy", success: data.success, summary: data.summary || (data.success ? "Session resources destroyed." : "Session destroy failed.") });
       }
     } finally {
       setTfBusy(false, btn);
@@ -1123,7 +1158,7 @@
       const res = await fetch("/api/pr", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
-        body: JSON.stringify({ files: meta.files, title, description })
+        body: JSON.stringify({ files: meta.files, title, description, session_id: currentSessionId })
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -1137,6 +1172,7 @@
         meta.prInfo = data;
         meta.deployOutput = "";
         showToast(`Opened PR #${data.pr_number}!`, "success");
+        appendEventCard({ action: "pr", success: true, summary: `Opened Pull Request #${data.pr_number} on ${data.branch}.`, pr: data });
       }
       selectWorkbench(activeCardId);
     } finally {

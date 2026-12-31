@@ -147,6 +147,28 @@ def append_turn(
     return sid, title
 
 
+def append_event(session_id: str | None, event_payload: dict) -> None:
+    """Append a Plan/Apply/Destroy/PR summary event to an existing session."""
+    if not session_id:
+        return
+    now = _now_iso()
+    entry = {"role": "event", "ts": now, **event_payload}
+    db = _get_db()
+    if db is None:
+        if session_id in _LOCAL_STORE:
+            _LOCAL_STORE[session_id]["messages"].append(entry)
+            _LOCAL_STORE[session_id]["updated_at"] = now
+        return
+
+    doc_ref = db.collection(COLLECTION).document(session_id)
+    snap = doc_ref.get()
+    if snap.exists:
+        data = snap.to_dict() or {}
+        messages = data.get("messages", [])
+        messages.append(entry)
+        doc_ref.update({"messages": messages, "updated_at": now})
+
+
 def delete_session(session_id: str) -> bool:
     """Delete a session by ID."""
     db = _get_db()

@@ -35,6 +35,7 @@ class PRRequest(BaseModel):
     files: dict[str, str]
     title: str
     description: str = ""
+    session_id: str | None = None
 
 
 class ApplyRequest(BaseModel):
@@ -192,6 +193,14 @@ async def chat(req: ChatRequest):
     return payload
 
 
+def _summarize_tf_output(output: str, fallback: str) -> str:
+    for line in reversed((output or "").splitlines()):
+        s = line.strip()
+        if s.startswith(("Plan:", "No changes.", "Apply complete!", "Destroy complete!", "Error:")):
+            return s
+    return fallback
+
+
 @app.post("/api/plan")
 async def run_plan(req: FilesRequest):
     guardrail_obj = guardrail.check_files(req.files, enforce_allowlist=False)
@@ -207,6 +216,18 @@ async def run_plan(req: FilesRequest):
     if plan_res.get("success") and plan_res.get("plan_summary"):
         cost_breakdown = agent.estimate_plan_costs(plan_res["plan_summary"])
     plan_res["cost_breakdown"] = cost_breakdown
+
+    summary = _summarize_tf_output(
+        plan_res.get("output", ""),
+        "Terraform plan succeeded." if plan_res.get("success") else "Terraform plan failed.",
+    )
+    if cost_breakdown and cost_breakdown.get("total_monthly_cost"):
+        summary += f" · Est. Cost: {cost_breakdown['total_monthly_cost']}"
+    plan_res["summary"] = summary
+    session_store.append_event(
+        req.session_id,
+        {"action": "plan", "success": bool(plan_res.get("success")), "summary": summary},
+    )
     return plan_res
 
 
@@ -249,6 +270,21 @@ async def run_apply(
             title=req.title,
             description=summary,
         )
+
+    event_summary = _summarize_tf_output(
+        res.get("output", ""),
+        "Terraform apply succeeded." if res.get("success") else "Terraform apply failed.",
+    )
+    res["summary"] = event_summary
+    session_store.append_event(
+        sid,
+        {
+            "action": "apply",
+            "success": bool(res.get("success")),
+            "summary": event_summary,
+            "pr": res.get("pr"),
+        },
+    )
     return res
 
 
@@ -262,6 +298,15 @@ async def run_destroy(
     res = tf_runner.destroy(session_id=sid)
     res["resources"] = tf_runner.list_state(sid)
     res["all"] = tf_runner.list_all_states()
+    event_summary = _summarize_tf_output(
+        res.get("output", ""),
+        "Terraform destroy succeeded." if res.get("success") else "Terraform destroy failed.",
+    )
+    res["summary"] = event_summary
+    session_store.append_event(
+        sid,
+        {"action": "destroy", "success": bool(res.get("success")), "summary": event_summary},
+    )
     return res
 
 
@@ -294,8 +339,19 @@ async def open_pr(req: PRRequest, x_admin_pin: str | None = Header(default=None)
             + "; ".join(guardrail_obj.errors),
         }
     summary = _build_pr_summary(req.description, guardrail_obj.resources_found, req.files)
-    return github_client.create_pull_request(
+    pr_res = github_client.create_pull_request(
         files=req.files,
         title=req.title,
         description=summary,
     )
+    if pr_res.get("success"):
+        session_store.append_event(
+            req.session_id,
+            {
+                "action": "pr",
+                "success": True,
+                "summary": f"Opened Pull Request #{pr_res.get('pr_number')} on {pr_res.get('branch')}.",
+                "pr": pr_res,
+            },
+        )
+    return pr_res
