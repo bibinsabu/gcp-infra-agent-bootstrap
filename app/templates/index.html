@@ -213,8 +213,9 @@
         <button id="wbPrBtn" onclick="openPR()" class="tf-action-btn bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
           Open GitHub PR
         </button>
-        <button id="wbDestroyBtn" onclick="handleDestroy()" class="tf-action-btn bg-rose-600/80 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
-          Destroy
+        <button id="wbDestroyBtn" onclick="handleDestroy()" title="Destroy resources created in the current chat session only"
+          class="tf-action-btn bg-rose-600/80 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+          Destroy Session
         </button>
         <label class="ml-auto flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
           <input id="wbAutoPr" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-0" />
@@ -1034,10 +1035,11 @@
 
   async function handleDestroy() {
     if (!ensureAdmin() || tfBusy) return;
+    const count = managedResources.length;
     const ok = await showModal({
-      title: "Destroy Managed Resources?",
-      body: "This will run `terraform destroy` on all resources currently tracked in remote GCS state.",
-      confirmText: "Yes, Destroy All",
+      title: "Destroy Current Session Resources?",
+      body: `This will run terraform destroy on the ${count} resource(s) in the current chat session only. Other sessions will not be affected.`,
+      confirmText: "Yes, Destroy Session",
       danger: true
     });
     if (!ok) return;
