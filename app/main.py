@@ -230,7 +230,7 @@ async def run_apply(
     else:
         guardrail_obj = None
 
-    res = tf_runner.apply(session_id=sid)
+    res = tf_runner.apply(session_id=sid, files=req.files if req else None)
     res["resources"] = tf_runner.list_state(sid)
     res["all"] = tf_runner.list_all_states()
     res["pr"] = None

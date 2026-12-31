@@ -204,12 +204,22 @@ def plan(files: dict[str, str], session_id: str | None = None) -> dict:
         return {"success": code == 0, "output": out, "plan_summary": plan_summary}
 
 
-def apply(session_id: str | None = None) -> dict:
+def apply(session_id: str | None = None, files: dict[str, str] | None = None) -> dict:
     """Run `terraform apply -auto-approve` in the session workspace."""
     cwd = _session_dir(session_id)
     with _TF_LOCK:
-        if not cwd.exists():
-            return {"success": False, "output": "No planned workspace found. Run Plan first."}
+        if not cwd.exists() or not (cwd / ".terraform").exists():
+            if not files:
+                return {"success": False, "output": "No planned workspace found. Run Plan first."}
+            _write_tf_dir(cwd, files, include_backend=True, session_id=session_id)
+            init_code, init_out = _run_tf(
+                ["init", "-reconfigure", "-no-color", "-input=false"],
+                cwd=cwd,
+                timeout=120,
+            )
+            if init_code != 0:
+                return {"success": False, "output": f"terraform init failed:\n{init_out}"}
+
         code, out = _run_tf(
             ["apply", "-auto-approve", "-no-color", "-input=false"],
             cwd=cwd,
