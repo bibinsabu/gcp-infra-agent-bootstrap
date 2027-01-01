@@ -24,18 +24,41 @@ IAM_EDGE_TYPES = {
 
 FRIENDLY_NAMES = {
     "google_storage_bucket": "GCS Bucket",
+    "google_storage_bucket_object": "GCS Object",
     "google_service_account": "Service Account",
     "google_secret_manager_secret": "Secret Manager",
     "google_pubsub_topic": "Pub/Sub Topic",
     "google_pubsub_subscription": "Pub/Sub Sub",
     "google_cloud_run_v2_service": "Cloud Run",
     "google_cloud_scheduler_job": "Cloud Scheduler",
+    "google_cloudfunctions2_function": "Cloud Functions",
+    "google_cloudfunctions_function": "Cloud Functions",
     "google_compute_instance": "Compute VM",
     "google_container_cluster": "GKE Cluster",
     "google_sql_database_instance": "Cloud SQL",
     "google_firestore_database": "Firestore",
+    "google_redis_instance": "Memorystore Redis",
+    "google_spanner_instance": "Cloud Spanner",
+    "google_bigquery_dataset": "BigQuery Dataset",
+    "google_bigquery_table": "BigQuery Table",
     "google_compute_network": "VPC Network",
     "google_compute_subnetwork": "Subnet",
+    "google_compute_firewall": "Firewall Rule",
+    "google_compute_router": "Cloud Router",
+    "google_compute_router_nat": "Cloud NAT",
+    "google_compute_global_address": "Global Static IP",
+    "google_compute_address": "Static IP",
+    "google_compute_global_forwarding_rule": "Global Forwarding Rule",
+    "google_compute_forwarding_rule": "Forwarding Rule",
+    "google_compute_target_https_proxy": "Target HTTPS Proxy",
+    "google_compute_target_http_proxy": "Target HTTP Proxy",
+    "google_compute_url_map": "URL Map",
+    "google_compute_backend_bucket": "Backend Bucket",
+    "google_compute_backend_service": "Backend Service",
+    "google_compute_managed_ssl_certificate": "Managed SSL Cert",
+    "google_compute_ssl_certificate": "SSL Certificate",
+    "google_dns_managed_zone": "Cloud DNS Zone",
+    "google_dns_record_set": "DNS Record",
 }
 
 
@@ -184,30 +207,85 @@ def build_mermaid(files: dict[str, str] | None, plan_summary: list[dict] | None 
 
 def _get_gcp_node_class(rtype: str):
     """Map Terraform resource type to official diagrams.gcp.* icon class."""
-    from diagrams.gcp.analytics import PubSub
-    from diagrams.gcp.compute import GKE, ComputeEngine, Run
-    from diagrams.gcp.database import Firestore, SQL
-    from diagrams.gcp.devtools import Code, Scheduler
-    from diagrams.gcp.network import VPC
-    from diagrams.gcp.security import KMS, Iam
-    from diagrams.gcp.storage import GCS
+    import diagrams.gcp.analytics as gcp_analytics
+    import diagrams.gcp.compute as gcp_compute
+    import diagrams.gcp.database as gcp_database
+    import diagrams.gcp.devtools as gcp_devtools
+    import diagrams.gcp.network as gcp_network
+    import diagrams.gcp.security as gcp_security
+    import diagrams.gcp.storage as gcp_storage
+
+    cert_cls = getattr(gcp_security, "CertificateManager", gcp_security.KMS)
+    secret_cls = getattr(gcp_security, "SecretManager", gcp_security.KMS)
 
     mapping = {
-        "google_storage_bucket": GCS,
-        "google_service_account": Iam,
-        "google_secret_manager_secret": KMS,
-        "google_pubsub_topic": PubSub,
-        "google_pubsub_subscription": PubSub,
-        "google_cloud_run_v2_service": Run,
-        "google_cloud_scheduler_job": Scheduler,
-        "google_compute_instance": ComputeEngine,
-        "google_container_cluster": GKE,
-        "google_sql_database_instance": SQL,
-        "google_firestore_database": Firestore,
-        "google_compute_network": VPC,
-        "google_compute_subnetwork": VPC,
+        "google_storage_bucket": gcp_storage.GCS,
+        "google_storage_bucket_object": gcp_storage.GCS,
+        "google_service_account": gcp_security.Iam,
+        "google_secret_manager_secret": secret_cls,
+        "google_kms_crypto_key": gcp_security.KMS,
+        "google_kms_key_ring": gcp_security.KMS,
+        "google_pubsub_topic": gcp_analytics.PubSub,
+        "google_pubsub_subscription": gcp_analytics.PubSub,
+        "google_bigquery_dataset": gcp_analytics.BigQuery,
+        "google_bigquery_table": gcp_analytics.BigQuery,
+        "google_cloud_run_v2_service": gcp_compute.Run,
+        "google_cloud_scheduler_job": gcp_devtools.Scheduler,
+        "google_cloudfunctions2_function": gcp_compute.Functions,
+        "google_cloudfunctions_function": gcp_compute.Functions,
+        "google_app_engine_application": gcp_compute.AppEngine,
+        "google_compute_instance": gcp_compute.ComputeEngine,
+        "google_container_cluster": gcp_compute.GKE,
+        "google_sql_database_instance": gcp_database.SQL,
+        "google_firestore_database": gcp_database.Firestore,
+        "google_redis_instance": gcp_database.Memorystore,
+        "google_spanner_instance": gcp_database.Spanner,
+        "google_bigtable_instance": gcp_database.Bigtable,
+        "google_compute_network": gcp_network.VPC,
+        "google_compute_subnetwork": gcp_network.VPC,
+        "google_compute_firewall": gcp_network.FirewallRules,
+        "google_compute_router": gcp_network.Router,
+        "google_compute_router_nat": gcp_network.NAT,
+        "google_compute_vpn_gateway": gcp_network.VPN,
+        "google_compute_global_address": gcp_network.ExternalIpAddresses,
+        "google_compute_address": gcp_network.ExternalIpAddresses,
+        "google_compute_global_forwarding_rule": gcp_network.LoadBalancing,
+        "google_compute_forwarding_rule": gcp_network.LoadBalancing,
+        "google_compute_target_https_proxy": gcp_network.LoadBalancing,
+        "google_compute_target_http_proxy": gcp_network.LoadBalancing,
+        "google_compute_url_map": gcp_network.LoadBalancing,
+        "google_compute_backend_bucket": gcp_network.LoadBalancing,
+        "google_compute_backend_service": gcp_network.LoadBalancing,
+        "google_compute_health_check": gcp_network.LoadBalancing,
+        "google_compute_managed_ssl_certificate": cert_cls,
+        "google_compute_ssl_certificate": cert_cls,
+        "google_compute_security_policy": gcp_network.Armor,
+        "google_dns_managed_zone": gcp_network.DNS,
+        "google_dns_record_set": gcp_network.DNS,
     }
-    return mapping.get(rtype, Code)
+    if rtype in mapping:
+        return mapping[rtype]
+
+    # Keyword fallbacks for any other GCP resource types
+    if "storage_bucket" in rtype:
+        return gcp_storage.GCS
+    if "ssl" in rtype or "certificate" in rtype:
+        return cert_cls
+    if "forwarding_rule" in rtype or "proxy" in rtype or "url_map" in rtype or "backend_" in rtype:
+        return gcp_network.LoadBalancing
+    if "address" in rtype:
+        return gcp_network.ExternalIpAddresses
+    if "firewall" in rtype:
+        return gcp_network.FirewallRules
+    if "dns" in rtype:
+        return gcp_network.DNS
+    if "compute_network" in rtype or "subnetwork" in rtype:
+        return gcp_network.VPC
+    if "iam" in rtype or "service_account" in rtype:
+        return gcp_security.Iam
+    if "sql" in rtype:
+        return gcp_database.SQL
+    return gcp_devtools.Code
 
 
 def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | None = None) -> str:
