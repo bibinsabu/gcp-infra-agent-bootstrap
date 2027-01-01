@@ -140,11 +140,11 @@
       <main id="chatBox" class="flex-1 overflow-y-auto px-4 py-5 space-y-4"></main>
 
       <footer class="border-t border-slate-800/90 bg-slate-900/60 p-3">
-        <form id="chatForm" onsubmit="handleSubmit(event)" class="flex gap-2">
-          <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
-            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
+        <form id="chatForm" onsubmit="handleSubmit(event)" class="flex items-end gap-2">
+          <textarea id="msgInput" rows="1" placeholder="Describe the GCP infrastructure you want to build... (Shift+Enter for new line)"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm leading-5 focus:outline-none focus:border-indigo-500 transition resize-none overflow-y-auto max-h-40"></textarea>
           <button id="sendBtn" type="submit"
-            class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition">
+            class="shrink-0 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition">
             Send
           </button>
         </form>
@@ -244,6 +244,18 @@
   const chatBox = document.getElementById("chatBox");
   const msgInput = document.getElementById("msgInput");
   const sendBtn = document.getElementById("sendBtn");
+
+  function autoResizeInput() {
+    msgInput.style.height = "auto";
+    msgInput.style.height = Math.min(msgInput.scrollHeight, 160) + "px";
+  }
+  msgInput.addEventListener("input", autoResizeInput);
+  msgInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit(new Event("submit"));
+    }
+  });
 
   let history = [];
   let currentSessionId = null;
@@ -1264,6 +1276,7 @@
     if (!text) return;
 
     msgInput.value = "";
+    autoResizeInput();
     appendUserBubble(text);
     sendBtn.disabled = true;
     sendBtn.textContent = "Thinking...";
