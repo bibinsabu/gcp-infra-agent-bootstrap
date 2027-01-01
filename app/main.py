@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 import agent
+import diagram
 import github_client
 import guardrail
 import session_store
@@ -183,6 +184,7 @@ async def chat(req: ChatRequest):
         "explanation": result.get("explanation", ""),
         "estimated_cost": result.get("estimated_cost", ""),
         "cost_breakdown": result.get("cost_breakdown"),
+        "mermaid": diagram.build_mermaid(files) if files else "",
         "files": files,
         "guardrail": guardrail_res,
         "validation": validation_res,
@@ -216,6 +218,8 @@ async def run_plan(req: FilesRequest):
     if plan_res.get("success") and plan_res.get("plan_summary"):
         cost_breakdown = agent.estimate_plan_costs(plan_res["plan_summary"])
     plan_res["cost_breakdown"] = cost_breakdown
+    if plan_res.get("success"):
+        plan_res["mermaid"] = diagram.build_mermaid(req.files, plan_res.get("plan_summary"))
 
     summary = _summarize_tf_output(
         plan_res.get("output", ""),
