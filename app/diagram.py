@@ -236,10 +236,10 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                 "bgcolor": "#090d16",
                 "fontcolor": "#e2e8f0",
                 "pad": "0.35",
-                "nodesep": "0.75",
-                "ranksep": "1.0",
+                "nodesep": "0.9",
+                "ranksep": "1.15",
                 "dpi": "100",
-                "splines": "polyline",
+                "splines": "ortho",
             }
             node_attr = {
                 "fontcolor": "#e2e8f0",
@@ -248,8 +248,8 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                 "imagescale": "true",
             }
             edge_attr = {
-                "fontsize": "9",
-                "fontcolor": "#cbd5e1",
+                "fontsize": "10",
+                "fontcolor": "#e0f2fe",
                 "fontname": "Sans-Serif",
             }
             cluster_attr = {
@@ -314,7 +314,13 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                         edge = (sa, tgt, role_label)
                         if edge not in seen_edges:
                             seen_edges.add(edge)
-                            nodes[sa] >> Edge(color="#38bdf8", style="dashed", label=role_label) >> nodes[tgt]
+                            nodes[sa] >> Edge(
+                                color="#38bdf8",
+                                style="dashed",
+                                xlabel=role_label,
+                                fontcolor="#e0f2fe",
+                                fontsize="10",
+                            ) >> nodes[tgt]
 
             png_path = Path(f"{out_base}.png")
             if not png_path.exists():
