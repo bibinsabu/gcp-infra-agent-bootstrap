@@ -9,7 +9,34 @@ import tempfile
 from pathlib import Path
 
 RESOURCE_HDR_RE = re.compile(r'resource\s+"([^"]+)"\s+"([^"]+)"\s*\{')
+ROLE_RE = re.compile(r'role\s*=\s*"([^"]+)"')
 GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "gen-lang-client-0518948364")
+
+# Utility resources that clutter architecture diagrams if drawn as nodes
+SKIP_UTILITY_TYPES = {"random_id", "random_string", "time_sleep"}
+
+# IAM binding resources that are much clearer as labeled arrows between principal -> target
+IAM_EDGE_TYPES = {
+    "google_storage_bucket_iam_member",
+    "google_cloud_run_v2_service_iam_member",
+    "google_project_iam_member",
+}
+
+FRIENDLY_NAMES = {
+    "google_storage_bucket": "GCS Bucket",
+    "google_service_account": "Service Account",
+    "google_secret_manager_secret": "Secret Manager",
+    "google_pubsub_topic": "Pub/Sub Topic",
+    "google_pubsub_subscription": "Pub/Sub Sub",
+    "google_cloud_run_v2_service": "Cloud Run",
+    "google_cloud_scheduler_job": "Cloud Scheduler",
+    "google_compute_instance": "Compute VM",
+    "google_container_cluster": "GKE Cluster",
+    "google_sql_database_instance": "Cloud SQL",
+    "google_firestore_database": "Firestore",
+    "google_compute_network": "VPC Network",
+    "google_compute_subnetwork": "Subnet",
+}
 
 
 def _extract_resources(combined_hcl: str) -> list[tuple[str, str, str]]:
@@ -51,18 +78,54 @@ def _action_map(plan_summary: list[dict] | None) -> dict[str, str]:
     return mapping
 
 
-def _short_type(rtype: str) -> str:
-    return rtype[7:] if rtype.startswith("google_") else rtype
+def _friendly_type(rtype: str) -> str:
+    if rtype in FRIENDLY_NAMES:
+        return FRIENDLY_NAMES[rtype]
+    short = rtype[7:] if rtype.startswith("google_") else rtype
+    return short.replace("_", " ").title()
+
+
+def _extract_iam_edges(
+    resources: list[tuple[str, str, str]],
+    arch_addrs: set[str],
+) -> list[tuple[str, str, str]]:
+    """Convert IAM member resources into (principal_addr, target_addr, role_label) edges."""
+    edges: list[tuple[str, str, str]] = []
+    for rtype, _, body in resources:
+        if rtype not in IAM_EDGE_TYPES:
+            continue
+        role_match = ROLE_RE.search(body)
+        role_label = role_match.group(1).replace("roles/", "") if role_match else "iam"
+
+        sa_refs = [
+            a for a in arch_addrs
+            if a.startswith("google_service_account.") and re.search(rf"\b{re.escape(a)}\b", body)
+        ]
+        target_refs = [
+            a for a in arch_addrs
+            if not a.startswith("google_service_account.") and re.search(rf"\b{re.escape(a)}\b", body)
+        ]
+        for sa in sa_refs:
+            for tgt in target_refs:
+                edges.append((sa, tgt, role_label))
+    return edges
 
 
 def build_mermaid(files: dict[str, str] | None, plan_summary: list[dict] | None = None) -> str:
-    """Build a Mermaid flowchart LR diagram from .tf files and optional plan_summary."""
+    """Build a clean Mermaid flowchart LR diagram from .tf files and optional plan_summary."""
     if not files:
         return ""
     combined = "\n".join(c for name, c in files.items() if name.endswith(".tf"))
     resources = _extract_resources(combined)
     if not resources:
         return ""
+
+    arch_resources = [
+        (rt, rn, b) for rt, rn, b in resources
+        if rt not in SKIP_UTILITY_TYPES and rt not in IAM_EDGE_TYPES
+    ]
+    if not arch_resources:
+        arch_resources = resources
 
     actions = _action_map(plan_summary)
     node_ids: dict[str, str] = {}
@@ -74,7 +137,7 @@ def build_mermaid(files: dict[str, str] | None, plan_summary: list[dict] | None 
         "  classDef delete fill:#450a0a,stroke:#ef4444,color:#fee2e2,stroke-width:2px;",
     ]
 
-    for idx, (rtype, rname, _) in enumerate(resources):
+    for idx, (rtype, rname, _) in enumerate(arch_resources):
         addr = f"{rtype}.{rname}"
         nid = f"n{idx}"
         node_ids[addr] = nid
@@ -94,21 +157,27 @@ def build_mermaid(files: dict[str, str] | None, plan_summary: list[dict] | None 
             badge = "\n[- destroy]"
             cls = "delete"
 
-        label = f"{_short_type(rtype)}\n{rname}{badge}".replace('"', "'")
+        label = f"{_friendly_type(rtype)}\n{rname}{badge}".replace('"', "'")
         lines.append(f'  {nid}["{label}"]:::{cls}')
 
-    seen_edges: set[tuple[str, str]] = set()
-    for rtype, rname, body in resources:
+    seen_edges: set[tuple[str, str, str]] = set()
+    for rtype, rname, body in arch_resources:
         src_addr = f"{rtype}.{rname}"
         src_id = node_ids[src_addr]
         for target_addr, target_id in node_ids.items():
             if target_addr == src_addr:
                 continue
             if re.search(rf"\b{re.escape(target_addr)}\b", body):
-                edge = (src_id, target_id)
+                edge = (src_id, target_id, "")
                 if edge not in seen_edges:
                     seen_edges.add(edge)
                     lines.append(f"  {src_id} --> {target_id}")
+
+    for sa, tgt, role_label in _extract_iam_edges(resources, set(node_ids.keys())):
+        edge = (node_ids[sa], node_ids[tgt], role_label)
+        if edge not in seen_edges:
+            seen_edges.add(edge)
+            lines.append(f'  {node_ids[sa]} -->|"{role_label}"| {node_ids[tgt]}')
 
     return "\n".join(lines)
 
@@ -125,10 +194,7 @@ def _get_gcp_node_class(rtype: str):
 
     mapping = {
         "google_storage_bucket": GCS,
-        "google_storage_bucket_iam_member": Iam,
         "google_service_account": Iam,
-        "google_project_iam_member": Iam,
-        "google_cloud_run_v2_service_iam_member": Iam,
         "google_secret_manager_secret": KMS,
         "google_pubsub_topic": PubSub,
         "google_pubsub_subscription": PubSub,
@@ -145,13 +211,20 @@ def _get_gcp_node_class(rtype: str):
 
 
 def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | None = None) -> str:
-    """Render a PNG architecture diagram with official GCP icons and return a data URI."""
+    """Render a clean PNG architecture diagram with official GCP icons and return a data URI."""
     if not files:
         return ""
     combined = "\n".join(c for name, c in files.items() if name.endswith(".tf"))
     resources = _extract_resources(combined)
     if not resources:
         return ""
+
+    arch_resources = [
+        (rt, rn, b) for rt, rn, b in resources
+        if rt not in SKIP_UTILITY_TYPES and rt not in IAM_EDGE_TYPES
+    ]
+    if not arch_resources:
+        arch_resources = resources
 
     try:
         from diagrams import Cluster, Diagram, Edge
@@ -162,25 +235,29 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
             graph_attr = {
                 "bgcolor": "#090d16",
                 "fontcolor": "#e2e8f0",
-                "pad": "0.25",
-                "nodesep": "0.35",
-                "ranksep": "0.55",
-                "dpi": "96",
-                "splines": "ortho",
+                "pad": "0.35",
+                "nodesep": "0.75",
+                "ranksep": "1.0",
+                "dpi": "100",
+                "splines": "polyline",
             }
             node_attr = {
                 "fontcolor": "#e2e8f0",
                 "fontsize": "10",
-                "width": "0.85",
-                "height": "0.85",
-                "fixedsize": "true",
+                "fontname": "Sans-Serif",
                 "imagescale": "true",
+            }
+            edge_attr = {
+                "fontsize": "9",
+                "fontcolor": "#cbd5e1",
+                "fontname": "Sans-Serif",
             }
             cluster_attr = {
                 "bgcolor": "#0f172a",
                 "pencolor": "#334155",
                 "fontcolor": "#93c5fd",
-                "fontsize": "12",
+                "fontsize": "11",
+                "margin": "18",
             }
 
             with Diagram(
@@ -191,10 +268,11 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                 direction="LR",
                 graph_attr=graph_attr,
                 node_attr=node_attr,
+                edge_attr=edge_attr,
             ):
                 with Cluster(f"GCP Project: {GCP_PROJECT_ID}", graph_attr=cluster_attr):
                     nodes: dict[str, object] = {}
-                    for rtype, rname, _ in resources:
+                    for rtype, rname, _ in arch_resources:
                         addr = f"{rtype}.{rname}"
                         act = actions.get(addr)
                         badge = ""
@@ -208,16 +286,16 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                             badge = "\n[- destroy]"
 
                         cls = _get_gcp_node_class(rtype)
-                        nodes[addr] = cls(f"{_short_type(rtype)}\n{rname}{badge}")
+                        nodes[addr] = cls(f"{_friendly_type(rtype)}\n{rname}{badge}")
 
-                    seen_edges: set[tuple[str, str]] = set()
-                    for rtype, rname, body in resources:
+                    seen_edges: set[tuple[str, str, str]] = set()
+                    for rtype, rname, body in arch_resources:
                         src = f"{rtype}.{rname}"
                         for target in nodes:
                             if target == src:
                                 continue
                             if re.search(rf"\b{re.escape(target)}\b", body):
-                                edge = (src, target)
+                                edge = (src, target, "")
                                 if edge not in seen_edges:
                                     seen_edges.add(edge)
                                     act = actions.get(src)
@@ -231,6 +309,12 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
                                         else "#818cf8"
                                     )
                                     nodes[src] >> Edge(color=color) >> nodes[target]
+
+                    for sa, tgt, role_label in _extract_iam_edges(resources, set(nodes.keys())):
+                        edge = (sa, tgt, role_label)
+                        if edge not in seen_edges:
+                            seen_edges.add(edge)
+                            nodes[sa] >> Edge(color="#38bdf8", style="dashed", label=role_label) >> nodes[tgt]
 
             png_path = Path(f"{out_base}.png")
             if not png_path.exists():
