@@ -1,10 +1,15 @@
-"""Deterministic Terraform HCL to Mermaid flowchart generator with optional plan status overlay."""
+"""Deterministic Terraform HCL to GCP Architecture Diagram (official GCP icons + Mermaid fallback)."""
 
 from __future__ import annotations
 
+import base64
+import os
 import re
+import tempfile
+from pathlib import Path
 
 RESOURCE_HDR_RE = re.compile(r'resource\s+"([^"]+)"\s+"([^"]+)"\s*\{')
+GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "gen-lang-client-0518948364")
 
 
 def _extract_resources(combined_hcl: str) -> list[tuple[str, str, str]]:
@@ -106,3 +111,124 @@ def build_mermaid(files: dict[str, str] | None, plan_summary: list[dict] | None 
                     lines.append(f"  {src_id} --> {target_id}")
 
     return "\n".join(lines)
+
+
+def _get_gcp_node_class(rtype: str):
+    """Map Terraform resource type to official diagrams.gcp.* icon class."""
+    from diagrams.gcp.analytics import PubSub
+    from diagrams.gcp.compute import GKE, ComputeEngine, Run
+    from diagrams.gcp.database import Firestore, SQL
+    from diagrams.gcp.devtools import Code, Scheduler
+    from diagrams.gcp.network import VPC
+    from diagrams.gcp.security import KMS, Iam
+    from diagrams.gcp.storage import GCS
+
+    mapping = {
+        "google_storage_bucket": GCS,
+        "google_storage_bucket_iam_member": Iam,
+        "google_service_account": Iam,
+        "google_project_iam_member": Iam,
+        "google_cloud_run_v2_service_iam_member": Iam,
+        "google_secret_manager_secret": KMS,
+        "google_pubsub_topic": PubSub,
+        "google_pubsub_subscription": PubSub,
+        "google_cloud_run_v2_service": Run,
+        "google_cloud_scheduler_job": Scheduler,
+        "google_compute_instance": ComputeEngine,
+        "google_container_cluster": GKE,
+        "google_sql_database_instance": SQL,
+        "google_firestore_database": Firestore,
+        "google_compute_network": VPC,
+        "google_compute_subnetwork": VPC,
+    }
+    return mapping.get(rtype, Code)
+
+
+def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | None = None) -> str:
+    """Render a PNG architecture diagram with official GCP icons and return a data URI."""
+    if not files:
+        return ""
+    combined = "\n".join(c for name, c in files.items() if name.endswith(".tf"))
+    resources = _extract_resources(combined)
+    if not resources:
+        return ""
+
+    try:
+        from diagrams import Cluster, Diagram, Edge
+
+        actions = _action_map(plan_summary)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_base = str(Path(tmpdir) / "gcp_arch")
+            graph_attr = {
+                "bgcolor": "#090d16",
+                "fontcolor": "#e2e8f0",
+                "pad": "0.4",
+                "splines": "ortho",
+            }
+            node_attr = {
+                "fontcolor": "#e2e8f0",
+                "fontsize": "11",
+            }
+            cluster_attr = {
+                "bgcolor": "#0f172a",
+                "pencolor": "#334155",
+                "fontcolor": "#93c5fd",
+                "fontsize": "12",
+            }
+
+            with Diagram(
+                "",
+                filename=out_base,
+                outformat="png",
+                show=False,
+                direction="LR",
+                graph_attr=graph_attr,
+                node_attr=node_attr,
+            ):
+                with Cluster(f"GCP Project: {GCP_PROJECT_ID}", graph_attr=cluster_attr):
+                    nodes: dict[str, object] = {}
+                    for rtype, rname, _ in resources:
+                        addr = f"{rtype}.{rname}"
+                        act = actions.get(addr)
+                        badge = ""
+                        if act == "create":
+                            badge = "\n[+ create]"
+                        elif act == "update":
+                            badge = "\n[~ update]"
+                        elif act == "replace":
+                            badge = "\n[-/+ replace]"
+                        elif act == "delete":
+                            badge = "\n[- destroy]"
+
+                        cls = _get_gcp_node_class(rtype)
+                        nodes[addr] = cls(f"{_short_type(rtype)}\n{rname}{badge}")
+
+                    seen_edges: set[tuple[str, str]] = set()
+                    for rtype, rname, body in resources:
+                        src = f"{rtype}.{rname}"
+                        for target in nodes:
+                            if target == src:
+                                continue
+                            if re.search(rf"\b{re.escape(target)}\b", body):
+                                edge = (src, target)
+                                if edge not in seen_edges:
+                                    seen_edges.add(edge)
+                                    act = actions.get(src)
+                                    color = (
+                                        "#22c55e"
+                                        if act == "create"
+                                        else "#f59e0b"
+                                        if act in ("update", "replace")
+                                        else "#ef4444"
+                                        if act == "delete"
+                                        else "#818cf8"
+                                    )
+                                    nodes[src] >> Edge(color=color) >> nodes[target]
+
+            png_path = Path(f"{out_base}.png")
+            if not png_path.exists():
+                return ""
+            b64 = base64.b64encode(png_path.read_bytes()).decode("ascii")
+            return f"data:image/png;base64,{b64}"
+    except Exception:
+        return ""

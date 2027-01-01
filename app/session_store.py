@@ -106,6 +106,7 @@ def append_turn(
         "estimated_cost": agent_payload.get("estimated_cost", ""),
         "cost_breakdown": agent_payload.get("cost_breakdown"),
         "mermaid": agent_payload.get("mermaid", ""),
+        "diagram_image": agent_payload.get("diagram_image", ""),
         "files": agent_payload.get("files"),
         "guardrail": agent_payload.get("guardrail"),
         "validation": agent_payload.get("validation"),

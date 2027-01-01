@@ -185,6 +185,7 @@ async def chat(req: ChatRequest):
         "estimated_cost": result.get("estimated_cost", ""),
         "cost_breakdown": result.get("cost_breakdown"),
         "mermaid": diagram.build_mermaid(files) if files else "",
+        "diagram_image": diagram.build_gcp_diagram(files) if files else "",
         "files": files,
         "guardrail": guardrail_res,
         "validation": validation_res,
@@ -220,6 +221,7 @@ async def run_plan(req: FilesRequest):
     plan_res["cost_breakdown"] = cost_breakdown
     if plan_res.get("success"):
         plan_res["mermaid"] = diagram.build_mermaid(req.files, plan_res.get("plan_summary"))
+        plan_res["diagram_image"] = diagram.build_gcp_diagram(req.files, plan_res.get("plan_summary"))
 
     summary = _summarize_tf_output(
         plan_res.get("output", ""),
