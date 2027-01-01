@@ -162,12 +162,19 @@ def build_gcp_diagram(files: dict[str, str] | None, plan_summary: list[dict] | N
             graph_attr = {
                 "bgcolor": "#090d16",
                 "fontcolor": "#e2e8f0",
-                "pad": "0.4",
+                "pad": "0.25",
+                "nodesep": "0.35",
+                "ranksep": "0.55",
+                "dpi": "96",
                 "splines": "ortho",
             }
             node_attr = {
                 "fontcolor": "#e2e8f0",
-                "fontsize": "11",
+                "fontsize": "10",
+                "width": "0.85",
+                "height": "0.85",
+                "fixedsize": "true",
+                "imagescale": "true",
             }
             cluster_attr = {
                 "bgcolor": "#0f172a",
