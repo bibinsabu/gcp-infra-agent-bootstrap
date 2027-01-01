@@ -217,20 +217,36 @@ def _get_gcp_node_class(rtype: str):
 
     cert_cls = getattr(gcp_security, "CertificateManager", gcp_security.KMS)
     secret_cls = getattr(gcp_security, "SecretManager", gcp_security.KMS)
+    routes_cls = getattr(gcp_network, "Routes", gcp_network.LoadBalancing)
+    traffic_cls = getattr(gcp_network, "TrafficDirector", gcp_network.LoadBalancing)
+    cdn_cls = getattr(gcp_network, "CDN", gcp_network.LoadBalancing)
+    subnetwork_cls = getattr(gcp_network, "Network", gcp_network.VPC)
+    psc_cls = getattr(gcp_network, "PrivateServiceConnect", gcp_network.VPC)
+    nic_cls = getattr(gcp_network, "NetworkIntelligenceCenter", gcp_network.LoadBalancing)
+    build_cls = getattr(gcp_devtools, "Build", gcp_devtools.Code)
+    ar_cls = getattr(gcp_devtools, "ContainerRegistry", gcp_devtools.Code)
+    filestore_cls = getattr(gcp_storage, "Filestore", gcp_storage.GCS)
 
     mapping = {
         "google_storage_bucket": gcp_storage.GCS,
         "google_storage_bucket_object": gcp_storage.GCS,
+        "google_filestore_instance": filestore_cls,
         "google_service_account": gcp_security.Iam,
         "google_secret_manager_secret": secret_cls,
+        "google_iap_web_backend_service_iam_member": gcp_security.IAP,
         "google_kms_crypto_key": gcp_security.KMS,
         "google_kms_key_ring": gcp_security.KMS,
         "google_pubsub_topic": gcp_analytics.PubSub,
         "google_pubsub_subscription": gcp_analytics.PubSub,
         "google_bigquery_dataset": gcp_analytics.BigQuery,
         "google_bigquery_table": gcp_analytics.BigQuery,
+        "google_dataflow_job": getattr(gcp_analytics, "Dataflow", gcp_devtools.Code),
+        "google_dataproc_cluster": getattr(gcp_analytics, "Dataproc", gcp_devtools.Code),
+        "google_composer_environment": getattr(gcp_analytics, "Composer", gcp_devtools.Code),
         "google_cloud_run_v2_service": gcp_compute.Run,
         "google_cloud_scheduler_job": gcp_devtools.Scheduler,
+        "google_cloudbuild_trigger": build_cls,
+        "google_artifact_registry_repository": ar_cls,
         "google_cloudfunctions2_function": gcp_compute.Functions,
         "google_cloudfunctions_function": gcp_compute.Functions,
         "google_app_engine_application": gcp_compute.AppEngine,
@@ -238,25 +254,28 @@ def _get_gcp_node_class(rtype: str):
         "google_container_cluster": gcp_compute.GKE,
         "google_sql_database_instance": gcp_database.SQL,
         "google_firestore_database": gcp_database.Firestore,
+        "google_datastore_index": gcp_database.Datastore,
         "google_redis_instance": gcp_database.Memorystore,
         "google_spanner_instance": gcp_database.Spanner,
         "google_bigtable_instance": gcp_database.Bigtable,
         "google_compute_network": gcp_network.VPC,
-        "google_compute_subnetwork": gcp_network.VPC,
+        "google_compute_subnetwork": subnetwork_cls,
+        "google_compute_route": routes_cls,
         "google_compute_firewall": gcp_network.FirewallRules,
         "google_compute_router": gcp_network.Router,
         "google_compute_router_nat": gcp_network.NAT,
         "google_compute_vpn_gateway": gcp_network.VPN,
+        "google_vpc_access_connector": psc_cls,
         "google_compute_global_address": gcp_network.ExternalIpAddresses,
         "google_compute_address": gcp_network.ExternalIpAddresses,
         "google_compute_global_forwarding_rule": gcp_network.LoadBalancing,
         "google_compute_forwarding_rule": gcp_network.LoadBalancing,
-        "google_compute_target_https_proxy": gcp_network.LoadBalancing,
-        "google_compute_target_http_proxy": gcp_network.LoadBalancing,
-        "google_compute_url_map": gcp_network.LoadBalancing,
-        "google_compute_backend_bucket": gcp_network.LoadBalancing,
+        "google_compute_target_https_proxy": traffic_cls,
+        "google_compute_target_http_proxy": traffic_cls,
+        "google_compute_url_map": routes_cls,
+        "google_compute_backend_bucket": cdn_cls,
         "google_compute_backend_service": gcp_network.LoadBalancing,
-        "google_compute_health_check": gcp_network.LoadBalancing,
+        "google_compute_health_check": nic_cls,
         "google_compute_managed_ssl_certificate": cert_cls,
         "google_compute_ssl_certificate": cert_cls,
         "google_compute_security_policy": gcp_network.Armor,
@@ -271,7 +290,13 @@ def _get_gcp_node_class(rtype: str):
         return gcp_storage.GCS
     if "ssl" in rtype or "certificate" in rtype:
         return cert_cls
-    if "forwarding_rule" in rtype or "proxy" in rtype or "url_map" in rtype or "backend_" in rtype:
+    if "url_map" in rtype or "route" in rtype:
+        return routes_cls
+    if "proxy" in rtype:
+        return traffic_cls
+    if "backend_bucket" in rtype or "cdn" in rtype:
+        return cdn_cls
+    if "forwarding_rule" in rtype or "backend_" in rtype:
         return gcp_network.LoadBalancing
     if "address" in rtype:
         return gcp_network.ExternalIpAddresses
@@ -279,7 +304,9 @@ def _get_gcp_node_class(rtype: str):
         return gcp_network.FirewallRules
     if "dns" in rtype:
         return gcp_network.DNS
-    if "compute_network" in rtype or "subnetwork" in rtype:
+    if "subnetwork" in rtype:
+        return subnetwork_cls
+    if "compute_network" in rtype:
         return gcp_network.VPC
     if "iam" in rtype or "service_account" in rtype:
         return gcp_security.Iam
